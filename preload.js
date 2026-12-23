@@ -1,0 +1,31 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  info: () => ipcRenderer.invoke('app:info'),
+  ready: () => ipcRenderer.invoke('app:ready'),
+  openAuthor: () => ipcRenderer.invoke('shell:openAuthor'),
+  loadSettings: () => ipcRenderer.invoke('settings:load'),
+  saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
+  importDialog: () => ipcRenderer.invoke('dialog:import'),
+  openProjectDialog: () => ipcRenderer.invoke('dialog:openProject'),
+  saveDialog: (opts) => ipcRenderer.invoke('dialog:save', opts),
+  folderDialog: () => ipcRenderer.invoke('dialog:folder'),
+  confirm: (opts) => ipcRenderer.invoke('dialog:confirm', opts),
+  readText: (p) => ipcRenderer.invoke('fs:readText', p),
+  writeText: (p, t) => ipcRenderer.invoke('fs:writeText', p, t),
+  exists: (p) => ipcRenderer.invoke('fs:exists', p),
+  writeDataUrl: (p, d) => ipcRenderer.invoke('fs:writeDataUrl', p, d),
+  tempPath: (prefix, ext) => ipcRenderer.invoke('fs:tempPath', prefix, ext),
+  showItem: (p) => ipcRenderer.invoke('shell:showItem', p),
+  openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
+  probe: (p) => ipcRenderer.invoke('media:probe', p),
+  peaks: (p) => ipcRenderer.invoke('media:peaks', p),
+  runFfmpeg: (job) => ipcRenderer.invoke('ffmpeg:run', job),
+  cancelFfmpeg: (id) => ipcRenderer.invoke('ffmpeg:cancel', id),
+  onProgress: (cb) => ipcRenderer.on('ffmpeg:progress', (e, d) => cb(d)),
+  onRequestClose: (cb) => ipcRenderer.on('app:request-close', () => cb()),
+  onOpenFile: (cb) => ipcRenderer.on('app:open-file', (e, f) => cb(f)),
+  closeConfirmed: () => ipcRenderer.invoke('app:close-confirmed'),
+  testCapture: (name) => ipcRenderer.invoke('test:capture', name),
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } }
+});

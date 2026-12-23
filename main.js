@@ -1,0 +1,342 @@
+// VideoCut - main process
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const http = require('http');
+const crypto = require('crypto');
+const { spawn, execFile } = require('child_process');
+
+const AUTHOR_URL = 'https://github.com/Exoriem';
+let win = null;
+let mediaServer = null;
+let mediaPort = 0;
+const mediaToken = crypto.randomBytes(16).toString('hex');
+const tempDir = path.join(os.tmpdir(), 'videocut');
+fs.mkdirSync(tempDir, { recursive: true });
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+// ---------------------------------------------------------------- ffmpeg paths
+function fixAsar(p) {
+  return p ? p.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep) : p;
+}
+function canRun(bin) {
+  return new Promise((resolve) => {
+    try { execFile(bin, ['-version'], { windowsHide: true, timeout: 8000 }, (err) => resolve(!err)); } catch { resolve(false); }
+  });
+}
+async function firstRunnable(list) {
+  for (const bin of list) if (bin && await canRun(bin)) return bin;
+  return null;
+}
+let ffmpegPath = null, ffprobePath = null;
+async function resolveBinaries(custom) {
+  const candidatesFF = [];
+  const candidatesFP = [];
+  if (custom && custom.trim()) {
+    const dir = fs.existsSync(custom) && fs.statSync(custom).isDirectory() ? custom : path.dirname(custom);
+    candidatesFF.push(path.join(dir, 'ffmpeg.exe'));
+    candidatesFP.push(path.join(dir, 'ffprobe.exe'));
+  }
+  candidatesFF.push('ffmpeg');
+  candidatesFP.push('ffprobe');
+  try { candidatesFF.push(fixAsar(require('ffmpeg-static'))); } catch {}
+  try { candidatesFP.push(fixAsar(require('ffprobe-static').path)); } catch {}
+  [ffmpegPath, ffprobePath] = await Promise.all([firstRunnable(candidatesFF), firstRunnable(candidatesFP)]);
+}
+
+// ---------------------------------------------------------------- media server (range requests, CORS)
+const MIME = {
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+  '.ogg': 'video/ogg', '.ogv': 'video/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.aac': 'audio/aac',
+  '.flac': 'audio/flac', '.opus': 'audio/ogg', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'
+};
+function startMediaServer() {
+  return new Promise((resolve) => {
+    mediaServer = http.createServer((req, res) => {
+      try {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges' };
+        if (req.method === 'OPTIONS') { res.writeHead(204, headers); return res.end(); }
+        if (url.pathname !== '/' + mediaToken + '/media') { res.writeHead(403, headers); return res.end(); }
+        const file = url.searchParams.get('p');
+        if (!file || !fs.existsSync(file)) { res.writeHead(404, headers); return res.end(); }
+        const stat = fs.statSync(file);
+        const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+        const range = req.headers.range;
+        headers['Content-Type'] = type;
+        headers['Accept-Ranges'] = 'bytes';
+        if (range) {
+          const m = /bytes=(\d*)-(\d*)/.exec(range);
+          let start = m[1] ? parseInt(m[1], 10) : 0;
+          let end = m[2] ? parseInt(m[2], 10) : stat.size - 1;
+          if (!m[1] && m[2]) { start = stat.size - parseInt(m[2], 10); end = stat.size - 1; }
+          end = Math.min(end, stat.size - 1);
+          if (start > end || start >= stat.size) { headers['Content-Range'] = `bytes */${stat.size}`; res.writeHead(416, headers); return res.end(); }
+          headers['Content-Range'] = `bytes ${start}-${end}/${stat.size}`;
+          headers['Content-Length'] = end - start + 1;
+          res.writeHead(206, headers);
+          if (req.method === 'HEAD') return res.end();
+          fs.createReadStream(file, { start, end }).on('error', () => res.end()).pipe(res);
+        } else {
+          headers['Content-Length'] = stat.size;
+          res.writeHead(200, headers);
+          if (req.method === 'HEAD') return res.end();
+          fs.createReadStream(file).on('error', () => res.end()).pipe(res);
+        }
+      } catch (e) {
+        try { res.writeHead(500); res.end(); } catch {}
+      }
+    });
+    mediaServer.listen(0, '127.0.0.1', () => { mediaPort = mediaServer.address().port; resolve(); });
+  });
+}
+
+// ---------------------------------------------------------------- settings
+function loadSettings() {
+  try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; }
+}
+function saveSettings(s) {
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2));
+}
+
+// ---------------------------------------------------------------- loading screen
+// The portable exe shows its own loading window while it unpacks (build/portable.nsi) and keeps it
+// until VC_READY_FILE appears, so this one is only for the installed version and `npm start`.
+let splash = null;
+let splashPct = 0;
+function createSplash() {
+  if (process.env.VC_READY_FILE) return;
+  splash = new BrowserWindow({
+    width: 460, height: 190, frame: false, resizable: false, maximizable: false, fullscreenable: false,
+    center: true, show: false, backgroundColor: '#15161a', title: 'VideoCut',
+    icon: path.join(__dirname, 'build', 'icon.png')
+  });
+  splash.once('ready-to-show', () => { if (splash) splash.show(); });
+  splash.on('closed', () => { splash = null; });
+  splash.webContents.once('did-finish-load', () => setSplash(splashPct));
+  splash.loadFile(path.join(__dirname, 'src', 'splash.html'));
+}
+function setSplash(pct) {
+  splashPct = Math.max(splashPct, pct);
+  if (!splash || splash.webContents.isLoading()) return;
+  const status = loadSettings().lang === 'en' ? 'Starting…' : 'Uruchamianie…';
+  const set = { ver: app.getVersion(), status, pct: splashPct + '%' };
+  splash.webContents.executeJavaScript(`{ const s = ${JSON.stringify(set)}; for (const id in s) document.getElementById(id).textContent = s[id]; document.getElementById('fill').style.width = s.pct; }`).catch(() => {});
+}
+function showMain() {
+  if (!win || win.isDestroyed() || win.isVisible()) return;
+  win.maximize();
+  win.show();
+  if (splash) splash.destroy();
+  if (process.env.VC_READY_FILE) { try { fs.writeFileSync(process.env.VC_READY_FILE, ''); } catch {} }
+}
+
+// ---------------------------------------------------------------- window
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1500, height: 920, minWidth: 1100, minHeight: 700,
+    backgroundColor: '#15161a',
+    title: 'VideoCut',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+  Menu.setApplicationMenu(null);
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  // shown once the interface is ready ('app:ready'); the timer is a safety net
+  win.webContents.once('dom-ready', () => setSplash(70));
+  win.once('ready-to-show', () => { setSplash(85); setTimeout(showMain, 10000); });
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools();
+  });
+  let allowClose = false;
+  win.on('close', (e) => {
+    if (allowClose) return;
+    e.preventDefault();
+    win.webContents.send('app:request-close');
+  });
+  // developer self-test hook: VC_TEST_SCRIPT=<file.js> runs a script in the renderer and screenshots
+  if (process.env.VC_TEST_SCRIPT) {
+    win.webContents.on('console-message', (e) => { const m = e.message || arguments[2]; if (m) console.log('[renderer]', m); });
+    win.webContents.once('did-finish-load', async () => {
+      const code = fs.readFileSync(process.env.VC_TEST_SCRIPT, 'utf8');
+      const capture = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(path.dirname(process.env.VC_TEST_SCRIPT), name), img.toPNG()); };
+      ipcMain.handle('test:capture', (ev, name) => capture(name));
+      try { const r = await win.webContents.executeJavaScript(code); console.log('[test result]', JSON.stringify(r)); }
+      catch (err) { console.log('[test error]', err && err.message); }
+      if (!process.env.VC_TEST_KEEP) { allowClose = true; app.quit(); }
+    });
+  }
+  ipcMain.removeHandler('app:close-confirmed');
+  ipcMain.handle('app:close-confirmed', () => { allowClose = true; win.close(); });
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+app.on('second-instance', (e, argv) => {
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); const f = argv.find(a => a.toLowerCase().endsWith('.vcut')); if (f) win.webContents.send('app:open-file', f); }
+});
+
+let boot = null; // FFmpeg lookup and media server run while the interface loads
+app.whenReady().then(() => {
+  if (!gotLock) return;
+  createSplash();
+  setSplash(15);
+  boot = Promise.all([resolveBinaries(loadSettings().ffmpegDir), startMediaServer()]).then(() => setSplash(50));
+  createWindow();
+});
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { try { for (const f of fs.readdirSync(tempDir)) if (f.startsWith('txt_') || f.startsWith('exp_')) fs.unlinkSync(path.join(tempDir, f)); } catch {} });
+
+// ---------------------------------------------------------------- IPC
+ipcMain.handle('app:ready', () => { setSplash(100); showMain(); });
+ipcMain.handle('app:info', async () => (await boot, {
+  mediaBase: `http://127.0.0.1:${mediaPort}/${mediaToken}/media?p=`,
+  ffmpeg: ffmpegPath, ffprobe: ffprobePath, tempDir,
+  version: app.getVersion(),
+  argvFile: process.argv.find(a => a.toLowerCase().endsWith('.vcut')) || null,
+  videosDir: app.getPath('videos')
+}));
+ipcMain.handle('settings:load', () => loadSettings());
+ipcMain.handle('settings:save', async (e, s) => {
+  const old = loadSettings();
+  saveSettings(s);
+  if ((old.ffmpegDir || '') !== (s.ffmpegDir || '')) await resolveBinaries(s.ffmpegDir);
+  return { ffmpeg: ffmpegPath, ffprobe: ffprobePath };
+});
+
+ipcMain.handle('dialog:import', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: 'Media', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', 'mts', '3gp', 'ogv', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] },
+      { name: '*', extensions: ['*'] }
+    ]
+  });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle('dialog:openProject', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'VideoCut', extensions: ['vcut'] }] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('dialog:save', async (e, opts) => {
+  const r = await dialog.showSaveDialog(win, opts);
+  return r.canceled ? null : r.filePath;
+});
+ipcMain.handle('dialog:folder', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle('dialog:confirm', async (e, { message, buttons, detail }) => {
+  const r = await dialog.showMessageBox(win, { type: 'question', message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true });
+  return r.response;
+});
+
+ipcMain.handle('fs:readText', (e, p) => fs.readFileSync(p, 'utf8'));
+ipcMain.handle('fs:writeText', (e, p, txt) => { fs.writeFileSync(p, txt, 'utf8'); return true; });
+ipcMain.handle('fs:exists', (e, p) => fs.existsSync(p));
+ipcMain.handle('fs:writeDataUrl', (e, p, dataUrl) => {
+  const b64 = dataUrl.split(',')[1];
+  fs.writeFileSync(p, Buffer.from(b64, 'base64'));
+  return p;
+});
+ipcMain.handle('fs:tempPath', (e, prefix, ext) => path.join(tempDir, `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`));
+ipcMain.handle('shell:showItem', (e, p) => shell.showItemInFolder(p));
+ipcMain.handle('shell:openAuthor', () => { if (!process.env.VC_TEST_SCRIPT) shell.openExternal(AUTHOR_URL); return AUTHOR_URL; });
+ipcMain.handle('shell:openPath', (e, p) => shell.openPath(p));
+
+// ffprobe
+ipcMain.handle('media:probe', (e, file) => new Promise((resolve) => {
+  if (!ffprobePath) return resolve({ error: 'NO_FFPROBE' });
+  const p = spawn(ffprobePath, ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', file], { windowsHide: true });
+  let out = '';
+  p.stdout.on('data', d => out += d);
+  p.on('error', err => resolve({ error: String(err) }));
+  p.on('close', () => {
+    try {
+      const j = JSON.parse(out);
+      const v = (j.streams || []).find(s => s.codec_type === 'video' && !(s.disposition && s.disposition.attached_pic));
+      const a = (j.streams || []).find(s => s.codec_type === 'audio');
+      let fps = 30;
+      if (v && v.avg_frame_rate && v.avg_frame_rate !== '0/0') { const [n, d] = v.avg_frame_rate.split('/').map(Number); if (d) fps = n / d; }
+      let rotation = 0;
+      if (v) {
+        if (v.tags && v.tags.rotate) rotation = parseInt(v.tags.rotate, 10) || 0;
+        const sd = (v.side_data_list || []).find(s => s.rotation !== undefined);
+        if (sd) rotation = -parseInt(sd.rotation, 10) || 0;
+      }
+      let w = v ? v.width : 0, h = v ? v.height : 0;
+      if (Math.abs(rotation % 180) === 90) [w, h] = [h, w];
+      resolve({
+        duration: parseFloat((j.format && j.format.duration) || (v && v.duration) || (a && a.duration) || 0),
+        hasVideo: !!v, hasAudio: !!a, width: w, height: h, fps,
+        vcodec: v ? v.codec_name : null, acodec: a ? a.codec_name : null,
+        isImage: !!v && ['png', 'mjpeg', 'bmp', 'webp', 'gif', 'tiff'].includes(v.codec_name) && (!j.format.duration || parseFloat(j.format.duration) < 0.1 || j.format.format_name.includes('_pipe') || j.format.format_name === 'image2')
+      });
+    } catch (err) { resolve({ error: 'PARSE' }); }
+  });
+}));
+
+// waveform peaks: 100 per second, mono
+ipcMain.handle('media:peaks', (e, file) => new Promise((resolve) => {
+  if (!ffmpegPath) return resolve(null);
+  const p = spawn(ffmpegPath, ['-v', 'quiet', '-i', file, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], { windowsHide: true });
+  const peaks = [];
+  let carry = Buffer.alloc(0);
+  let max = 0, count = 0;
+  p.stdout.on('data', (chunk) => {
+    const buf = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+    const n = Math.floor(buf.length / 2);
+    for (let i = 0; i < n; i++) {
+      const v = Math.abs(buf.readInt16LE(i * 2));
+      if (v > max) max = v;
+      if (++count === 80) { peaks.push(max / 32768); max = 0; count = 0; }
+    }
+    carry = buf.subarray(n * 2);
+  });
+  p.on('error', () => resolve(null));
+  p.on('close', () => { if (count) peaks.push(max / 32768); resolve(peaks); });
+}));
+
+// generic ffmpeg runner with progress
+const jobs = new Map();
+ipcMain.handle('ffmpeg:run', (e, { id, args, duration }) => new Promise((resolve) => {
+  if (!ffmpegPath) return resolve({ ok: false, error: 'FFmpeg not found' });
+  const full = ['-hide_banner', '-y', '-progress', 'pipe:1', '-nostats', ...args];
+  const p = spawn(ffmpegPath, full, { windowsHide: true });
+  jobs.set(id, p);
+  let errLog = '';
+  let cancelled = false;
+  p.cancelled = () => { cancelled = true; };
+  p.stdout.on('data', (d) => {
+    const s = d.toString();
+    const m = s.match(/out_time_(?:us|ms)=(\d+)/g);
+    if (m && duration) {
+      const last = m[m.length - 1];
+      const us = parseInt(last.split('=')[1], 10);
+      const prog = Math.max(0, Math.min(1, us / 1e6 / duration));
+      if (!e.sender.isDestroyed()) e.sender.send('ffmpeg:progress', { id, progress: prog });
+    }
+  });
+  p.stderr.on('data', (d) => { errLog += d.toString(); if (errLog.length > 20000) errLog = errLog.slice(-20000); });
+  p.on('error', (err) => { jobs.delete(id); resolve({ ok: false, error: String(err) }); });
+  p.on('close', (code) => {
+    jobs.delete(id);
+    resolve({ ok: code === 0, cancelled, code, error: code === 0 ? null : errLog.slice(-3000) });
+  });
+}));
+ipcMain.handle('ffmpeg:cancel', (e, id) => {
+  const p = jobs.get(id);
+  if (p) { p.cancelled(); try { p.stdin.write('q'); } catch {} setTimeout(() => { try { p.kill(); } catch {} }, 1500); }
+  return true;
+});
