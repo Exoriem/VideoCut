@@ -8,156 +8,142 @@
 </head>
 <body>
 <div id="app">
-  <!-- ============ TOP BAR ============ -->
+  <div id="menurow"><span class="logo"><i data-icon="logo"></i></span><nav id="menubar"></nav></div>
   <header id="topbar">
-    <div class="brand"><span class="logo"><i data-icon="logo"></i></span><span class="brand-name">VideoCut</span></div>
-    <div class="tb-group">
-      <button class="tb-btn" data-cmd="new" data-i18n-title="menu.new"><i data-icon="file"></i><span data-i18n="menu.new"></span></button>
-      <button class="tb-btn" data-cmd="open" data-i18n-title="menu.open"><i data-icon="folder"></i><span data-i18n="menu.open"></span></button>
-      <button class="tb-btn" data-cmd="save" data-i18n-title="menu.save"><i data-icon="save"></i><span data-i18n="menu.save"></span></button>
-      <button class="tb-btn" data-cmd="import" data-i18n-title="menu.import"><i data-icon="import"></i><span data-i18n="menu.import"></span></button>
-    </div>
-    <div class="tb-group">
-      <button class="tb-btn icon-only" data-cmd="undo" data-i18n-title="menu.undo"><i data-icon="undo"></i></button>
-      <button class="tb-btn icon-only" data-cmd="redo" data-i18n-title="menu.redo"><i data-icon="redo"></i></button>
+    <div class="modes">
+      <button data-mode="import" data-cmd="import" data-l="Import|Import"></button>
+      <button data-mode="edit" class="active" data-l="Edycja|Edit"></button>
+      <button data-mode="export" data-cmd="export" data-l="Eksport|Export"></button>
     </div>
     <div class="project-title" id="projectTitle"></div>
-    <div class="tb-group right">
-      <button class="tb-btn" data-cmd="project" data-i18n-title="menu.project"><i data-icon="sliders"></i><span id="projectRes">1920×1080</span></button>
-      <button class="tb-btn icon-only" data-cmd="help" data-i18n-title="menu.help"><i data-icon="keyboard"></i></button>
-      <button class="tb-btn icon-only" data-cmd="settings" data-i18n-title="menu.settings"><i data-icon="gear"></i></button>
-      <button class="tb-btn primary" data-cmd="export"><i data-icon="export"></i><span data-i18n="menu.export"></span></button>
+    <div class="top-right">
+      <div id="wsTabs"></div>
+      <button class="ib" data-cmd="settings"><i data-icon="gear"></i></button>
+      <button class="ib" data-cmd="export"><i data-icon="export"></i></button>
+      <button class="ib" data-cmd="fullscreen"><i data-icon="expand"></i></button>
     </div>
   </header>
 
-  <!-- ============ MAIN AREA ============ -->
-  <div id="main">
-    <!-- left panel -->
-    <aside id="leftPanel" class="panel">
-      <div class="tabs">
-        <button class="tab active" data-tab="media"><i data-icon="film"></i><span data-i18n="panel.media"></span></button>
-        <button class="tab" data-tab="text"><i data-icon="text"></i><span data-i18n="panel.text"></span></button>
-        <button class="tab" data-tab="effects"><i data-icon="sparkle"></i><span data-i18n="panel.effects"></span></button>
-      </div>
-      <div class="tab-body active" id="tab-media">
-        <div id="mediaList" class="media-list"></div>
-        <div id="mediaEmpty" class="empty-hint"><i data-icon="import"></i><p data-i18n="media.empty"></p></div>
-      </div>
-      <div class="tab-body" id="tab-text">
-        <div class="text-presets" id="textPresets"></div>
-      </div>
-      <div class="tab-body" id="tab-effects">
-        <p class="hint" data-i18n="fx.hint"></p>
-        <div class="fx-grid" id="fxGrid"></div>
-      </div>
-    </aside>
-    <div class="resizer v" data-resize="left"></div>
-
-    <!-- preview -->
-    <section id="previewPanel">
-      <div id="previewWrap">
-        <canvas id="previewCanvas"></canvas>
-        <canvas id="previewOverlay"></canvas>
-      </div>
-      <div id="transport">
-        <div class="tr-left">
-          <span class="timecode" id="timeCur">00:00:00.00</span><span class="timecode dim">/</span><span class="timecode dim" id="timeDur">00:00:00.00</span>
+  <div id="work">
+    <div id="rowTop">
+      <!-- Source / Effect Controls / Mixer / Scopes -->
+      <section class="frame" id="frSource" data-frame>
+        <div class="tabs"><button class="tab" data-panel="source"></button><button class="tab" data-panel="controls"></button><button class="tab" data-panel="mixer"></button><button class="tab" data-panel="scopes"></button></div>
+        <div class="pane" data-pane="source">
+          <div class="src-name" id="srcName"></div>
+          <div id="srcView" class="view"></div>
+          <div class="mon-row"><span class="tc cur" id="srcCur">00:00:00:00</span>
+            <span class="grow center"><button class="ib sm" id="srcV" data-lt="Przeciągnij tylko wideo|Drag Video Only"><i data-icon="film"></i></button><button class="ib sm" id="srcA" data-lt="Przeciągnij tylko audio|Drag Audio Only"><i data-icon="wave"></i></button></span>
+            <span class="tc" id="srcDur">00:00:00:00</span></div>
+          <div class="scrubbar" id="srcBar"><div class="io" id="srcIO"></div><div class="head" id="srcHead"></div></div>
+          <div class="mon-btns" data-focus="source">
+            <button class="ib" data-cmd="markIn"><i data-icon="markIn"></i></button><button class="ib" data-cmd="markOut"><i data-icon="markOut"></i></button>
+            <span class="sep"></span>
+            <button class="ib" data-cmd="goIn"><i data-icon="goIn"></i></button><button class="ib" data-cmd="prevFrame"><i data-icon="stepBack"></i></button>
+            <button class="ib" data-cmd="play" id="srcPlay"><i data-icon="play"></i></button>
+            <button class="ib" data-cmd="nextFrame"><i data-icon="stepFwd"></i></button><button class="ib" data-cmd="goOut"><i data-icon="goOut"></i></button>
+            <span class="sep"></span>
+            <button class="ib" data-cmd="insert"><i data-icon="insert"></i></button><button class="ib" data-cmd="overwrite"><i data-icon="overwrite"></i></button>
+          </div>
         </div>
-        <div class="tr-center">
-          <button class="tr-btn" data-cmd="goStart" data-i18n-title="pl.start"><i data-icon="skipStart"></i></button>
-          <button class="tr-btn" data-cmd="prevFrame" data-i18n-title="pl.prev"><i data-icon="stepBack"></i></button>
-          <button class="tr-btn big" id="playBtn" data-cmd="play" data-i18n-title="pl.play"><i data-icon="play"></i></button>
-          <button class="tr-btn" data-cmd="nextFrame" data-i18n-title="pl.next"><i data-icon="stepFwd"></i></button>
-          <button class="tr-btn" data-cmd="goEnd" data-i18n-title="pl.end"><i data-icon="skipEnd"></i></button>
+        <div class="pane" data-pane="controls"><div id="fxControls"></div></div>
+        <div class="pane" data-pane="mixer"><div id="mixer"></div></div>
+        <div class="pane" data-pane="scopes"><canvas id="scopes"></canvas></div>
+      </section>
+      <div class="resizer v" data-resize="srcW"></div>
+      <!-- Program -->
+      <section class="frame" id="frProgram" data-frame>
+        <div class="tabs"><button class="tab" data-panel="program"></button></div>
+        <div class="pane" data-pane="program">
+          <div id="previewWrap" class="view"><canvas id="previewCanvas"></canvas><canvas id="previewOverlay"></canvas></div>
+          <div class="mon-row"><span class="tc cur" id="timeCur">00:00:00:00</span>
+            <span class="grow center"><button class="dd" id="ddZoom"></button><button class="dd" id="ddQual"></button></span>
+            <span id="projectRes" class="dim"></span><span class="tc" id="timeDur">00:00:00:00</span></div>
+          <div class="scrubbar" id="prgBar"><div class="io" id="prgIO"></div><div id="prgMarks"></div><div class="head" id="prgHead"></div></div>
+          <div class="mon-btns" data-focus="program">
+            <button class="ib" data-cmd="marker"><i data-icon="marker"></i></button><button class="ib" data-cmd="markIn"><i data-icon="markIn"></i></button><button class="ib" data-cmd="markOut"><i data-icon="markOut"></i></button>
+            <span class="sep"></span>
+            <button class="ib" data-cmd="goIn"><i data-icon="goIn"></i></button><button class="ib" data-cmd="prevFrame"><i data-icon="stepBack"></i></button>
+            <button class="ib" data-cmd="play" id="playBtn"><i data-icon="play"></i></button>
+            <button class="ib" data-cmd="nextFrame"><i data-icon="stepFwd"></i></button><button class="ib" data-cmd="goOut"><i data-icon="goOut"></i></button>
+            <span class="sep"></span>
+            <button class="ib" data-cmd="lift"><i data-icon="lift"></i></button><button class="ib" data-cmd="extract"><i data-icon="extract"></i></button><button class="ib" data-cmd="snapshot"><i data-icon="camera"></i></button>
+            <button class="ib" data-cmd="loop"><i data-icon="loop"></i></button><button class="ib" data-cmd="safe"><i data-icon="safe"></i></button>
+          </div>
         </div>
-        <div class="tr-right">
-          <button class="tr-btn toggle" id="loopBtn" data-cmd="loop" data-i18n-title="pl.loop"><i data-icon="loop"></i></button>
-          <button class="tr-btn" data-cmd="snapshot" data-i18n-title="pl.snapshot"><i data-icon="camera"></i></button>
-          <i data-icon="volume" class="vol-ic"></i><input type="range" id="previewVolume" min="0" max="1" step="0.01" value="1" data-i18n-title="pl.volume">
-          <button class="tr-btn" data-cmd="fullscreen" data-i18n-title="pl.fullscreen"><i data-icon="expand"></i></button>
+      </section>
+      <div class="resizer v" data-resize="sideW" id="sideRes"></div>
+      <!-- Lumetri / Essential Graphics / Essential Sound -->
+      <section class="frame" id="frSide" data-frame>
+        <div class="tabs"><button class="tab" data-panel="lumetri"></button><button class="tab" data-panel="graphics"></button><button class="tab" data-panel="sound"></button><button class="ib sm close" id="sideClose"><i data-icon="x"></i></button></div>
+        <div class="pane scroll" data-pane="lumetri" id="lumetri"></div>
+        <div class="pane scroll" data-pane="graphics" id="graphics"></div>
+        <div class="pane scroll" data-pane="sound" id="sound"></div>
+      </section>
+    </div>
+    <div class="resizer h" data-resize="botH"></div>
+    <div id="rowBot">
+      <!-- Project / Effects / Markers / History / Info -->
+      <section class="frame" id="frProject" data-frame>
+        <div class="tabs"><button class="tab" data-panel="project"></button><button class="tab" data-panel="effects"></button><button class="tab" data-panel="markers"></button><button class="tab" data-panel="history"></button><button class="tab" data-panel="info"></button></div>
+        <div class="pane" data-pane="project">
+          <div class="searchrow"><i data-icon="search"></i><input id="prjSearch" class="inp"><span class="dim" id="prjCount"></span></div>
+          <div id="binPath"></div>
+          <div id="mediaList"></div>
+          <div class="pfoot"><button class="ib sm" id="viewList" data-lt="Widok listy|List View"><i data-icon="list"></i></button><button class="ib sm" id="viewIcon" data-lt="Widok ikon|Icon View"><i data-icon="grid"></i></button><input type="range" id="iconSize" min="70" max="220" step="1">
+            <span class="grow"></span><button class="ib sm" data-cmd="import"><i data-icon="import"></i></button><button class="ib sm" data-cmd="newBin"><i data-icon="folder"></i></button><button class="ib sm" id="newItem" data-lt="Nowy element|New Item"><i data-icon="newItem"></i></button><button class="ib sm" id="prjDel" data-lt="Wyczyść|Clear"><i data-icon="trash"></i></button></div>
         </div>
-      </div>
-    </section>
-    <div class="resizer v" data-resize="right"></div>
-
-    <!-- inspector -->
-    <aside id="rightPanel" class="panel">
-      <div class="panel-head"><i data-icon="sliders"></i><span data-i18n="panel.inspector"></span></div>
-      <div id="inspector" class="inspector"></div>
-    </aside>
+        <div class="pane" data-pane="effects"><div class="searchrow"><i data-icon="search"></i><input id="fxSearch" class="inp"></div><div id="fxTree" class="scroll"></div></div>
+        <div class="pane scroll" data-pane="markers" id="markersPanel"></div>
+        <div class="pane scroll" data-pane="history" id="historyPanel"></div>
+        <div class="pane scroll" data-pane="info" id="infoPanel"></div>
+      </section>
+      <div class="resizer v" data-resize="prjW"></div>
+      <div id="tools"></div>
+      <section class="frame" id="frTimeline" data-frame>
+        <div class="tabs" id="seqTabs"></div>
+        <div class="pane active" data-pane="timeline">
+          <div id="tlBody">
+            <div id="tlHeaders">
+              <div class="tl-corner"><span class="tc cur" id="tlTC">00:00:00:00</span>
+                <div><button class="ib sm" data-cmd="snap"><i data-icon="magnet"></i></button><button class="ib sm" data-cmd="linked"><i data-icon="link"></i></button><button class="ib sm" data-cmd="marker"><i data-icon="marker"></i></button><button class="ib sm" id="tlWrench" data-lt="Ustawienia wyświetlania osi czasu|Timeline Display Settings"><i data-icon="wrench"></i></button></div></div>
+              <div id="trackHeadWrap"><div id="trackHeaders"></div></div>
+              <div class="tl-zoom"><button class="ib sm" data-cmd="zoomOut"><i data-icon="zoomOut"></i></button><input type="range" id="zoomSlider" min="0" max="100" step="0.1"><button class="ib sm" data-cmd="zoomIn"><i data-icon="zoomIn"></i></button><button class="ib sm" data-cmd="zoomFit"><i data-icon="fit"></i></button></div>
+            </div>
+            <div id="tlScroll"><div id="tlContent">
+              <canvas id="ruler"></canvas><div id="markers"></div><div id="ioBand"></div><div id="tracks"></div>
+              <div id="dropGhost"></div><div id="snapLine"></div><div id="playhead"><div class="ph-head"></div></div><div id="selBox"></div>
+            </div></div>
+          </div>
+        </div>
+      </section>
+      <div id="meters"><canvas id="meterCv"></canvas><input type="range" id="previewVolume" min="0" max="1" step="0.01" data-lt="Głośność odsłuchu (nie wpływa na eksport)|Monitoring volume (does not affect export)"></div>
+    </div>
   </div>
-
-  <div class="resizer h" data-resize="timeline"></div>
-
-  <!-- ============ TIMELINE ============ -->
-  <section id="timelinePanel">
-    <div id="tlToolbar">
-      <div class="tl-group">
-        <button class="tl-btn toggle active" id="toolSelect" data-cmd="toolSelect" data-i18n-title="tl.select"><i data-icon="cursor"></i></button>
-        <button class="tl-btn toggle" id="toolRazor" data-cmd="toolRazor" data-i18n-title="tl.razor"><i data-icon="razor"></i></button>
-      </div>
-      <div class="tl-sep"></div>
-      <div class="tl-group">
-        <button class="tl-btn" data-cmd="split" data-i18n-title="tl.split"><i data-icon="split"></i></button>
-        <button class="tl-btn" data-cmd="delete" data-i18n-title="tl.delete"><i data-icon="trash"></i></button>
-        <button class="tl-btn" data-cmd="ripple" data-i18n-title="tl.ripple"><i data-icon="ripple"></i></button>
-        <button class="tl-btn" data-cmd="duplicate" data-i18n-title="tl.duplicate"><i data-icon="copy"></i></button>
-        <button class="tl-btn" data-cmd="detach" data-i18n-title="tl.detach"><i data-icon="unlink"></i></button>
-        <button class="tl-btn" data-cmd="freeze" data-i18n-title="tl.freeze"><i data-icon="snow"></i></button>
-        <button class="tl-btn" data-cmd="marker" data-i18n-title="tl.marker"><i data-icon="marker"></i></button>
-      </div>
-      <div class="tl-sep"></div>
-      <div class="tl-group">
-        <button class="tl-btn toggle active" id="snapBtn" data-cmd="snap" data-i18n-title="tl.snap"><i data-icon="magnet"></i></button>
-      </div>
-      <div class="tl-sep"></div>
-      <div class="tl-group">
-        <button class="tl-btn text" data-cmd="addVideoTrack"><span data-i18n="tl.addVideoTrack"></span></button>
-        <button class="tl-btn text" data-cmd="addAudioTrack"><span data-i18n="tl.addAudioTrack"></span></button>
-      </div>
-      <div class="tl-group right">
-        <button class="tl-btn" data-cmd="zoomOut" data-i18n-title="tl.zoom"><i data-icon="zoomOut"></i></button>
-        <input type="range" id="zoomSlider" min="0" max="100" step="0.1" value="40" data-i18n-title="tl.zoom">
-        <button class="tl-btn" data-cmd="zoomIn" data-i18n-title="tl.zoom"><i data-icon="zoomIn"></i></button>
-        <button class="tl-btn" data-cmd="zoomFit" data-i18n-title="tl.fit"><i data-icon="fit"></i></button>
-      </div>
-    </div>
-    <div id="tlBody">
-      <div id="tlHeaders">
-        <div class="tl-corner"></div>
-        <div id="trackHeaders"></div>
-      </div>
-      <div id="tlScroll">
-        <div id="tlContent">
-          <canvas id="ruler"></canvas>
-          <div id="markers"></div>
-          <div id="tracks"></div>
-          <div id="snapLine"></div>
-          <div id="playhead"><div class="ph-head"></div></div>
-          <div id="selBox"></div>
-        </div>
-      </div>
-    </div>
-  </section>
+  <div id="exportView" class="hidden"></div>
+  <footer id="status"><span id="statusL"></span><span id="statusR"></span></footer>
 </div>
 
-<!-- ============ MODALS ============ -->
-<div id="modalLayer" class="modal-layer hidden">
-  <div class="modal" id="modal"></div>
-</div>
+<div id="modalLayer" class="modal-layer hidden"><div class="modal" id="modal"></div></div>
 <div id="toasts"></div>
-<div id="busy" class="hidden"><div class="busy-box"><div class="spinner"></div><span id="busyText"></span></div></div>
+<div id="tlTip"></div>
 <div id="ctxMenu" class="ctx hidden"></div>
 
 <script src="icons.js"></script>
 <script src="i18n.js"></script>
+<script src="effects.js"></script>
 <script src="state.js"></script>
+<script src="edit.js"></script>
 <script src="media.js"></script>
 <script src="player.js"></script>
 <script src="overlay.js"></script>
 <script src="timeline.js"></script>
+<script src="commands.js"></script>
+<script src="monitor.js"></script>
+<script src="panels.js"></script>
 <script src="inspector.js"></script>
 <script src="exporter.js"></script>
+<script src="exportview.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

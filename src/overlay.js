@@ -5,7 +5,6 @@ window.Overlay = {
   drag: null,
   guides: [],
   hoverId: null,
-  measureCtx: document.createElement('canvas').getContext('2d'),
   HANDLE: 6, // half size in css px
   SNAP_PX: 8,
 
@@ -40,32 +39,11 @@ window.Overlay = {
 
   // bounds of a clip in project pixels: centre, size, rotation (radians)
   bounds(c) {
-    const P = Store.project.settings;
-    const tf = c.transform;
-    let w, h;
-    if (c.kind === 'text') {
-      const tx = c.text;
-      const size = tx.size * tf.scale;
-      const ctx = this.measureCtx;
-      ctx.font = `${tx.italic ? 'italic ' : ''}${tx.bold ? '700 ' : '400 '}${size}px "${tx.font}", "Segoe UI", sans-serif`;
-      const lines = String(tx.content || ' ').split('\n');
-      w = Math.max(size * 0.5, ...lines.map(l => ctx.measureText(l).width));
-      h = size * 1.2 * lines.length;
-      if (tx.bgOn) { const pad = size * 0.35; w += pad * 2; h += pad * 1.2; }
-      if (tx.outline > 0) { w += tx.outline * tf.scale * 2; h += tx.outline * tf.scale * 2; }
-    } else {
-      const m = Store.getMedia(c.mediaId);
-      if (!m) return null;
-      let sw = m.width, sh = m.height;
-      const rec = Player.els[c.id];
-      if (rec && rec.el.videoWidth) { sw = rec.el.videoWidth; sh = rec.el.videoHeight; }
-      const mc = MediaLib.cache[m.id];
-      if (c.kind === 'image' && mc && mc.img) { sw = mc.img.naturalWidth; sh = mc.img.naturalHeight; }
-      if (!sw || !sh) return null;
-      const base = Math.min(P.width / sw, P.height / sh);
-      w = sw * base * tf.scale; h = sh * base * tf.scale;
-    }
-    return { cx: P.width / 2 + tf.x * P.width, cy: P.height / 2 + tf.y * P.height, w, h, rot: (tf.rotation || 0) * Math.PI / 180 };
+    const P = Store.project.settings, lt = clamp(Player.time - c.start, 0, clipDur(c)), v = (k) => valAt(c, 'transform.' + k, lt);
+    const s = c.kind === 'adjust' || c.kind === 'audio' ? null : Player.baseSize(c);
+    if (!s) return null;
+    const q = s.box || s, k = v('scale');
+    return { cx: P.width / 2 + v('x') * P.width, cy: P.height / 2 + v('y') * P.height, w: q.w * k, h: q.h * k, rot: v('rotation') * Math.PI / 180, scale: k };
   },
   aabb(b) {
     const c = Math.abs(Math.cos(b.rot)), s = Math.abs(Math.sin(b.rot));
@@ -87,7 +65,7 @@ window.Overlay = {
     const out = [];
     for (const tr of P.tracks) {
       if (tr.type !== 'video' || tr.hidden) continue;
-      const list = P.clips.filter(c => c.trackId === tr.id && t >= c.start && t < clipEnd(c));
+      const list = P.clips.filter(c => c.trackId === tr.id && c.enabled !== false && t >= c.start && t < clipEnd(c));
       for (let i = list.length - 1; i >= 0; i--) out.push({ c: list[i], locked: tr.locked });
     }
     return out;
@@ -110,11 +88,15 @@ window.Overlay = {
     const v = this.view();
     const [px, py] = this.toProject(v, e);
     const tol = (this.HANDLE + 3) / v.s;
+    this.rotHit = null;
     // handles / body of selected first
     for (const c of this.selectedActive()) {
       const b = this.bounds(c); if (!b) continue;
       const [lx, ly] = this.local(b, px, py);
       for (const h of this.handles(b)) if (Math.abs(lx - h.x) <= tol && Math.abs(ly - h.y) <= tol) return { c, b, handle: h };
+      // just outside a corner: rotate, like Premiere's Motion frame
+      const ox = Math.abs(lx) - b.w / 2, oy = Math.abs(ly) - b.h / 2;
+      if (ox > 0 && oy > 0 && ox < 22 / v.s && oy < 22 / v.s) return { c, b, rotate: true };
       if (Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2) return { c, b, body: true };
     }
     for (const a of this.activeClips()) {
@@ -149,23 +131,36 @@ window.Overlay = {
 
   // ---------- events
   onHover(e) {
+    if (App.picker) { this.cv.style.cursor = 'crosshair'; return; }
+    const cur = { hand: 'grab', zoom: 'zoom-in', type: 'text', rect: 'crosshair', ellipse: 'crosshair' }[Timeline.tool];
+    if (cur) { this.cv.style.cursor = cur; return; }
     const h = this.hit(e);
-    this.cv.style.cursor = h ? (h.handle ? h.handle.cur : 'move') : 'default';
+    this.cv.style.cursor = h ? (h.rotate ? 'alias' : h.handle ? h.handle.cur : 'move') : 'default';
     const id = h && h.unselected ? h.c.id : null;
     if (id !== this.hoverId) { this.hoverId = id; this.draw(); }
   },
   onDown(e) {
     if (e.button !== 0) return;
     App.hideCtx();
+    if (App.picker) { // eyedropper
+      const r = Player.canvas.getBoundingClientRect(), k = Player.canvas.width / r.width, d = Player.ctx.getImageData(clamp((e.clientX - r.left) * k, 0, Player.canvas.width - 1), clamp((e.clientY - r.top) * k, 0, Player.canvas.height - 1), 1, 1).data;
+      const fn = App.picker; App.picker = null; return fn('#' + [...d].slice(0, 3).map(x => x.toString(16).padStart(2, '0')).join(''));
+    }
+    const tool = Timeline.tool, v0 = this.view(), [x0, y0] = this.toProject(v0, e);
+    if (tool === 'hand') { this.drag = { pan: true, x: e.clientX, y: e.clientY, px: Player.panX, py: Player.panY }; return; }
+    if (tool === 'zoom') { const s = v0.s * (e.altKey ? 1 / 1.5 : 1.5); Player.zoom = clamp(s, 0.05, 8); Player.fitCanvas(); App.updateToggles(); return; }
+    if (tool === 'type') { App.addText('title', null, null, { x: (x0 - v0.PW / 2) / v0.PW, y: (y0 - v0.PH / 2) / v0.PH }); App.setTool('select'); return; }
+    if (tool === 'rect' || tool === 'ellipse') { this.drag = { shape: tool, x0, y0, x1: x0, y1: y0 }; return; }
     const h = this.hit(e);
     if (!h) { Store.clearSelection(); this.draw(); return; }
     e.preventDefault();
     if (h.unselected) Store.select([h.c.id], e.ctrlKey);
     const v = this.view();
     const [px, py] = this.toProject(v, e);
+    if (h.rotate) { this.drag = { c: h.c, b: h.b, rotate: true, a0: Math.atan2(py - h.b.cy, px - h.b.cx), r0: h.b.rot }; return; }
     this.drag = {
       c: h.c, b: h.b, handle: h.handle || null, px, py,
-      orig: { x: h.c.transform.x, y: h.c.transform.y, scale: h.c.transform.scale },
+      orig: { scale: h.b.scale },
       tg: this.targets(new Set([h.c.id])),
       started: false
     };
@@ -177,9 +172,17 @@ window.Overlay = {
     this.lastEvt = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey };
     const v = this.view();
     const [px, py] = this.toProject(v, e);
+    if (d.pan) { if (Player.zoom === 'fit') Player.zoom = v.s; Player.panX = d.px + e.clientX - d.x; Player.panY = d.py + e.clientY - d.y; return Player.fitCanvas(); }
+    if (d.shape) { d.x1 = px; d.y1 = e.shiftKey ? d.y0 + Math.sign(py - d.y0) * Math.abs(px - d.x0) : py; return this.draw(); }
+    if (d.rotate) {
+      if (!d.started) { Store.checkpoint(L('Obrót', 'Rotation')); d.started = true; }
+      let a = (d.r0 + Math.atan2(py - d.b.cy, px - d.b.cx) - d.a0) * 180 / Math.PI; a = ((a + 180) % 360 + 360) % 360 - 180;
+      if (Timeline.snap && !e.shiftKey) { const n = Math.round(a / 45) * 45; if (Math.abs(a - n) < 3) a = n; }
+      setProp(d.c, 'transform.rotation', Math.round(a * 10) / 10); return Player.render();
+    }
     if (!d.started) {
       if (!force && Math.hypot((px - d.px) * v.s, (py - d.py) * v.s) < 3) return;
-      Store.checkpoint(); d.started = true;
+      Store.checkpoint(L('Przekształć w podglądzie', 'Transform')); d.started = true;
     }
     const P = Store.project.settings;
     const th = this.SNAP_PX / v.s;
@@ -196,8 +199,8 @@ window.Overlay = {
         if (sx) { cx += sx.d; this.guides.push({ x: sx.at }); }
         if (sy) { cy += sy.d; this.guides.push({ y: sy.at }); }
       }
-      c.transform.x = Math.round((cx - P.width / 2) / P.width * 10000) / 10000;
-      c.transform.y = Math.round((cy - P.height / 2) / P.height * 10000) / 10000;
+      setProp(c, 'transform.x', r5((cx - P.width / 2) / P.width));
+      setProp(c, 'transform.y', r5((cy - P.height / 2) / P.height));
     } else {
       // resize from the opposite handle (anchor)
       const h = d.handle;
@@ -231,9 +234,9 @@ window.Overlay = {
         if (opts.length && opts[0].r > minR) { ratio = opts[0].r; this.guides.push(opts[0].g); }
       }
       const [ncx, ncy] = this.world(b, ax * (1 - ratio), ay * (1 - ratio));
-      c.transform.scale = Math.round(d.orig.scale * ratio * 10000) / 10000;
-      c.transform.x = Math.round((ncx - P.width / 2) / P.width * 10000) / 10000;
-      c.transform.y = Math.round((ncy - P.height / 2) / P.height * 10000) / 10000;
+      setProp(c, 'transform.scale', r5(d.orig.scale * ratio));
+      setProp(c, 'transform.x', r5((ncx - P.width / 2) / P.width));
+      setProp(c, 'transform.y', r5((ncy - P.height / 2) / P.height));
       d.ratio = ratio;
     }
     Player.textCache = {};
@@ -244,25 +247,26 @@ window.Overlay = {
     if (!d) return;
     this.drag = null;
     this.guides = [];
+    if (d.shape) { const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0); if (w > 4 && h > 4) App.addShape(d.shape, { x: (d.x0 + d.x1) / 2, y: (d.y0 + d.y1) / 2, w, h }); App.setTool('select'); return; }
     if (d.started) Store.changed();
     this.draw();
   },
   onWheel(e) {
+    if (e.ctrlKey || e.altKey) { e.preventDefault(); Player.zoom = clamp(this.view().s * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 0.05, 8); Player.fitCanvas(); return App.updateToggles(); }
     const c = App.activeSelectedVisual();
-    if (!c) return;
+    if (!c || c.kind === 'adjust') return;
     e.preventDefault();
-    if (!this._wheelT) Store.checkpoint();
+    if (!this._wheelT) Store.checkpoint(L('Skala', 'Scale'));
     clearTimeout(this._wheelT);
     this._wheelT = setTimeout(() => { this._wheelT = null; Store.changed(); }, 400);
-    c.transform.scale = round3(clamp(c.transform.scale * (e.deltaY < 0 ? 1.05 : 1 / 1.05), 0.05, 5));
+    setProp(c, 'transform.scale', round3(clamp(valAt(c, 'transform.scale', Player.time - c.start) * (e.deltaY < 0 ? 1.05 : 1 / 1.05), 0.01, 20)));
     Player.textCache = {};
     Player.render();
   },
   onDbl(e) {
     const h = this.hit(e);
     if (h && h.c.kind === 'text') {
-      const ta = document.querySelector('#inspector textarea[data-k="text.content"]');
-      if (ta) { ta.focus(); ta.select(); }
+      App.showPanel('graphics'); setTimeout(() => { const ta = document.querySelector('#graphics textarea'); if (ta) { ta.focus(); ta.select(); } }, 30);
     }
   },
 
@@ -279,9 +283,14 @@ window.Overlay = {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const v = this.view();
-    if (!v.s) return;
+    if (!v.s || document.fullscreenElement && Player.playing) return;
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#7c5cff';
 
+    if (App.settings.safe) { // action safe 90 %, title safe 80 %
+      ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;
+      for (const k of [0.9, 0.8]) { const w = v.PW * v.s, h = v.PH * v.s; ctx.strokeRect(Math.round(v.ox + w * (1 - k) / 2) + .5, Math.round(v.oy + h * (1 - k) / 2) + .5, w * k, h * k); }
+    }
+    if (this.drag && this.drag.shape) { const d = this.drag, [a, b] = this.toScreen(v, d.x0, d.y0), [p, q] = this.toScreen(v, d.x1, d.y1); ctx.strokeStyle = accent; ctx.beginPath(); if (d.shape === 'rect') ctx.rect(a, b, p - a, q - b); else ctx.ellipse((a + p) / 2, (b + q) / 2, Math.abs(p - a) / 2, Math.abs(q - b) / 2, 0, 0, 7); ctx.stroke(); }
     // guides
     if (this.guides.length) {
       ctx.save();
@@ -306,7 +315,7 @@ window.Overlay = {
       this.drawBox(ctx, v, b, accent, true, false);
       if (this.drag && this.drag.c === c && this.drag.handle) {
         const [x, y] = this.toScreen(v, b.cx, b.cy);
-        const txt = Math.round(c.transform.scale * 100) + '%';
+        const txt = Math.round(b.scale * 100) + '%';
         ctx.font = '600 11px Segoe UI'; const tw = ctx.measureText(txt).width;
         ctx.fillStyle = 'rgba(0,0,0,.75)'; ctx.beginPath(); ctx.roundRect(x - tw / 2 - 6, y - 10, tw + 12, 20, 5); ctx.fill();
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(txt, x, y);

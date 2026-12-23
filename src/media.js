@@ -1,6 +1,7 @@
 // Media library: import, probe, proxies, thumbnails, waveforms
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 const THUMB_COUNT = 40;
+const SYNTH = { matte: 'shape', adjust: 'adjust' }; // project items without a file -> clip kind
 
 const MediaLib = {
   cache: {}, // mediaId -> { status, thumbs: [canvas], poster, peaks, img }
@@ -9,7 +10,7 @@ const MediaLib = {
   c(id) { return this.cache[id] || (this.cache[id] = { status: 'loading', thumbs: [], peaks: null, poster: null, img: null }); },
 
   async importFiles(paths) {
-    const added = [];
+    const added = []; Store.nextLabel = L('Import', 'Import');
     for (const p of paths) {
       if (!p) continue;
       const existing = Store.project.media.find(m => m.path.toLowerCase() === p.toLowerCase());
@@ -17,11 +18,13 @@ const MediaLib = {
       const m = await this.probeFile(p);
       if (!m) { toast(t('msg.unsupported', { f: p.split(/[\\/]/).pop() }), true); continue; }
       Store.checkpoint();
+      m.bin = window.Panels ? Panels.bin : null;
       Store.project.media.push(m);
       added.push(m);
       Store.changed({ media: true });
       this.prepare(m);
     }
+    Store.nextLabel = null;
     if (added.length) toast(t('msg.imported', { n: added.length }));
     return added;
   },
@@ -46,7 +49,7 @@ const MediaLib = {
       duration: type === 'image' ? 5 : info.duration,
       width: info.width || 0, height: info.height || 0,
       hasAudio: type !== 'image' && info.hasAudio, hasVideo: type !== 'audio',
-      fps: info.fps || 30, vcodec: info.vcodec, acodec: info.acodec, proxy: null
+      fps: info.fps || 30, pixFmt: info.pixFmt, colorSpace: info.colorSpace, vcodec: info.vcodec, acodec: info.acodec, proxy: null
     };
   },
 
@@ -55,6 +58,7 @@ const MediaLib = {
     const c = this.c(m.id);
     c.status = 'loading';
     Store.emit('media-status', m.id);
+    if (SYNTH[m.type]) { c.status = 'ready'; Store.emit('media-status', m.id); return; }
     if (!(await window.api.exists(m.path))) { c.status = 'missing'; Store.emit('media-status', m.id); return; }
     if (m.proxy && !(await window.api.exists(m.proxy))) m.proxy = null;
 

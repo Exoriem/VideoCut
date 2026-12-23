@@ -14,7 +14,7 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 
 - `main.js` – okna, ekran ładowania, lokalny serwer mediów (127.0.0.1, token), ustawienia, FFmpeg. `preload.js` – `window.api`.
 - `src/` – zwykłe skrypty ze wspólnymi globalami, ładowane w kolejności z `index.html`:
-  `i18n.js` (PL/EN), `state.js` (Store, cofanie), `media.js` (import, proxy, miniatury), `player.js` (podgląd), `overlay.js` (ramka zaznaczenia, przyciąganie), `timeline.js`, `inspector.js`, `exporter.js` (filtry FFmpeg), `app.js` (komendy, okna, skróty).
+  `icons.js`, `i18n.js` (PL/EN, `L('pl','en')`), `effects.js` (rejestr efektów, przejść i LUT dla podglądu i eksportu), `state.js` (Store, cofanie, klatki kluczowe, format projektu), `edit.js` (operacje montażowe), `media.js` (import, proxy, miniatury), `player.js` (podgląd i dźwięk), `overlay.js` (ramka w podglądzie), `timeline.js`, `commands.js` (tabela komend: menu i skróty), `monitor.js` (Monitor źródła), `panels.js` (Projekt, Efekty, Historia, mikser, mierniki, Scopes), `inspector.js` (Kontrola efektów, Lumetri, grafika, dźwięk), `exporter.js` (filtry FFmpeg), `exportview.js` (strona eksportu), `app.js` (okna, układ, projekt).
 - `build/portable.nsi` – okno ładowania wersji przenośnej. `tools/use-portable-template.js` podmienia nim szablon electron-buildera przed budowaniem.
 - `tools/make-icon.js` – tworzy `build/icon.png` z `icon.svg`.
 
@@ -23,9 +23,12 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - `Store.checkpoint()` wywołuj PRZED zmianą. Cofanie podmienia obiekty klipów i ścieżek, więc po nim pobierz je od nowa (`Store.getClip`, `Store.getTrack`).
 - Zablokowanej ścieżki nie może zmienić żadna komenda (`isLocked(c)`).
 - Shift wyłącza przyciąganie na osi czasu i na podglądzie.
+- Układ, nazwy i skróty mają odpowiadać Premiere Pro. Nie używaj ikon ani znaków Adobe.
+- Nową komendę dopisz do `CMDS` w `commands.js`, efekt do `EFFECTS`, przejście do `TRANS`. Efekt musi wyglądać tak samo w podglądzie i w eksporcie.
+- Uwaga: napisy mają metodę `sub` (`'-'.sub`), więc typ elementu menu sprawdzaj przed `x.sub`.
 - Nowe napisy dodawaj w obu językach.
 - Program działa w jednej instancji na folder danych. Wersja przenośna czeka z oknem ładowania na plik z `VC_READY_FILE`.
-- Test: `VC_TEST_SCRIPT=<plik.js>` wykonuje skrypt w oknie, wypisuje wynik i zamyka program. Używaj osobnego `--user-data-dir` oraz osobnych `TEMP`/`TMP`, żeby nie ruszyć ustawień i autozapisu użytkownika.
+- Test: `VC_TEST_SCRIPT=<plik.js>` wykonuje skrypt w oknie, wypisuje wynik i zamyka program. Używaj osobnego `--user-data-dir` oraz osobnych `TEMP`/`TMP`, żeby nie ruszyć ustawień i autozapisu użytkownika. Przy kilku oknach naraz dodaj `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion`, bo Chromium usypia zasłonięte okna.
 
 ## Nowa wersja
 
@@ -35,4 +38,8 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 
 ## Jeszcze niesprawdzone
 
-Eksport MOV/MKV/WAV, proxy dla AVI/WMV/HEVC oraz przebieg instalacji z instalatora.
+Przebieg instalacji z instalatora, nagrywanie głosu z prawdziwego mikrofonu, kodowanie sprzętowe Intel i AMD.
+
+## Pomysły na dalej
+
+Zagnieżdżone sekwencje, maski, punkt zakotwiczenia i osobna skala X/Y, zmienna prędkość w klipie, multicam.

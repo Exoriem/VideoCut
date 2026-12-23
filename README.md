@@ -9,20 +9,20 @@ Szybki edytor wideo na Windowsa (Electron + FFmpeg).
 
 ## Funkcje
 
-- Import wideo / audio / obrazów (przycisk, przeciąganie plików, Ctrl+I). Nieobsługiwane kodeki (AVI, WMV, HEVC…) dostają automatycznie proxy do podglądu.
-- Podgląd na żywo z efektami, pętla, poklatkowe przewijanie, J/K/L, pełny ekran, zapis klatki do PNG.
-- Oś czasu: wiele ścieżek wideo i audio, przeciąganie klipów (także między ścieżkami), przycinanie krawędzi, nożyk, dzielenie (S), usuwanie z zamykaniem luki, duplikowanie, kopiuj/wklej, zaznaczanie ramką, przyciąganie, znaczniki, zoom.
-- Wklejanie na klikniętą (podświetloną) ścieżkę; zablokowanej ścieżki nie da się edytować.
-- Odłączanie dźwięku od wideo – dźwięk staje się osobnym klipem, który przesuwasz niezależnie.
-- Prędkość 0.1×–8× (z zachowaniem wysokości dźwięku lub bez), odtwarzanie od tyłu, stop-klatka.
-- Dźwięk: głośność do 300%, wyciszanie, pojawianie się/zanikanie, basy i soprany, wyciszanie ścieżek.
-- Obraz: skala, pozycja (też przeciąganie w podglądzie i kółko myszy), obrót, krycie, odbicia, przejścia fade.
-- Efekty: jasność, kontrast, nasycenie, odcień, rozmycie, skala szarości, sepia, winieta, pikseloza, negatyw + 15 gotowych filtrów.
-- Napisy: gotowe style, dowolna czcionka, kolor, obrys, cień, tło.
-- Projekt: rozdzielczość (16:9, 9:16 TikTok, 1:1, 4:5, 4K…), FPS, kolor tła; zapis/odczyt `.vcut`, autozapis, cofnij/ponów.
-- Eksport: MP4, MOV, MKV, WebM, GIF, MP3, WAV; wybór rozdzielczości, FPS, jakości, zakresu między znacznikami; pasek postępu.
-- Ustawienia: polski / English, motyw ciemny / północ (OLED) / jasny, kolor akcentu, jakość podglądu, informacje o twórcy.
+Układ, menu, narzędzia i skróty odpowiadają Adobe Premiere Pro.
 
-Skróty klawiszowe: przycisk z klawiaturą na górnym pasku.
+- **Panele:** Monitor źródła, Program, Kontrola efektów, Mikser ścieżek, Lumetri Scopes, Projekt (kosze, widok listy i ikon), Efekty, Znaczniki, Historia, Informacje, Lumetri Color, Właściwości grafiki, Dźwięk podstawowy. Przestrzenie robocze: Montaż, Kolor, Efekty, Audio, Napisy i grafika.
+- **Montaż:** montaż trzypunktowy (I/O, Wstaw, Nadpisz), Lift/Extract, narzędzia V, A, B, N, R, C, Y, U, P, H, Z, T, Ripple Delete, Q/W, połączone klipy, ścieżki docelowe, Sync Lock, M/S, nagrywanie głosu, wiele sekwencji, znaczniki, stop-klatka, prędkość i odtwarzanie od tyłu.
+- **Klatki kluczowe:** ruch, krycie, głośność i wiele efektów, z interpolacją liniową, Ease i Hold.
+- **Efekty i przejścia:** korekcja koloru z krzywymi, kołami i LUT (.cube), Ultra Key, rozmycie, wyostrzanie, kadrowanie, tryby mieszania, warstwy dopasowania, przejścia wideo i audio, efekty dźwięku, automatyczne ściszanie muzyki pod dialogiem.
+- **Grafika i napisy:** tekst, prostokąt, elipsa, gotowe style, import i eksport SRT.
+- **Eksport:** H.264, HEVC, ProRes, MOV, MKV, WebM, GIF, MP3, AAC, WAV; kodowanie sprzętowe NVIDIA / Intel / AMD, jeśli karta je obsługuje.
+- **Ustawienia:** polski / English, trzy motywy, własne skróty klawiszowe (Edycja → Skróty klawiszowe). Projekty z wersji 1.x otwierają się i są zamieniane na nowy format.
+
+Shift przytrzymany podczas przeciągania wyłącza przyciąganie. Zablokowanej ścieżki nie da się edytować.
+
+## Czego nie ma względem Premiere Pro
+
+Zagnieżdżone sekwencje, maski i śledzenie, multicam, osobna skala w poziomie i pionie, punkt zakotwiczenia, zmienna prędkość w jednym klipie, automatyczna transkrypcja, wtyczki, praca zespołowa i Dynamic Link.
 
 Twórca: [Exoriem](https://github.com/Exoriem)

@@ -125,6 +125,7 @@ const I18N = {
 };
 
 let LANG = 'pl';
+const L = (pl, en) => LANG === 'pl' ? pl : en; // short inline translation
 function t(key, vars) {
   let s = (I18N[LANG] && I18N[LANG][key]) || I18N.en[key] || key;
   if (vars) for (const k in vars) s = s.replace('{' + k + '}', vars[k]);

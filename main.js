@@ -199,6 +199,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { try { for (const f of fs.readdirSync(tempDir)) if (f.startsWith('txt_') || f.startsWith('exp_')) fs.unlinkSync(path.join(tempDir, f)); } catch {} });
 
 // ---------------------------------------------------------------- IPC
+ipcMain.handle('app:close', () => { win.close(); });
 ipcMain.handle('app:ready', () => { setSplash(100); showMain(); });
 ipcMain.handle('app:info', async () => (await boot, {
   mediaBase: `http://127.0.0.1:${mediaPort}/${mediaToken}/media?p=`,
@@ -229,6 +230,10 @@ ipcMain.handle('dialog:openProject', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'VideoCut', extensions: ['vcut'] }] });
   return r.canceled ? null : r.filePaths[0];
 });
+ipcMain.handle('dialog:open', async (e, opts) => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], ...opts });
+  return r.canceled ? null : r.filePaths[0];
+});
 ipcMain.handle('dialog:save', async (e, opts) => {
   const r = await dialog.showSaveDialog(win, opts);
   return r.canceled ? null : r.filePath;
@@ -250,6 +255,8 @@ ipcMain.handle('fs:writeDataUrl', (e, p, dataUrl) => {
   fs.writeFileSync(p, Buffer.from(b64, 'base64'));
   return p;
 });
+// files the project keeps using (freeze frames, voice-over) must not live in the temp folder
+ipcMain.handle('fs:dataPath', (e, prefix, ext) => { const d = path.join(app.getPath('userData'), 'media'); fs.mkdirSync(d, { recursive: true }); return path.join(d, `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`); });
 ipcMain.handle('fs:tempPath', (e, prefix, ext) => path.join(tempDir, `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`));
 ipcMain.handle('shell:showItem', (e, p) => shell.showItemInFolder(p));
 ipcMain.handle('shell:openAuthor', () => { if (!process.env.VC_TEST_SCRIPT) shell.openExternal(AUTHOR_URL); return AUTHOR_URL; });
@@ -280,6 +287,7 @@ ipcMain.handle('media:probe', (e, file) => new Promise((resolve) => {
       resolve({
         duration: parseFloat((j.format && j.format.duration) || (v && v.duration) || (a && a.duration) || 0),
         hasVideo: !!v, hasAudio: !!a, width: w, height: h, fps,
+        pixFmt: v ? v.pix_fmt : null, colorSpace: v ? v.color_space || null : null,
         vcodec: v ? v.codec_name : null, acodec: a ? a.codec_name : null,
         isImage: !!v && ['png', 'mjpeg', 'bmp', 'webp', 'gif', 'tiff'].includes(v.codec_name) && (!j.format.duration || parseFloat(j.format.duration) < 0.1 || j.format.format_name.includes('_pipe') || j.format.format_name === 'image2')
       });
@@ -310,6 +318,15 @@ ipcMain.handle('media:peaks', (e, file) => new Promise((resolve) => {
 
 // generic ffmpeg runner with progress
 const jobs = new Map();
+// hardware encoders that really work on this computer (being listed by FFmpeg is not enough)
+let hwList = null;
+ipcMain.handle('ffmpeg:hw', async () => {
+  if (hwList || !ffmpegPath) return hwList || [];
+  const test = (enc) => new Promise((res) => execFile(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=640x360:r=30:d=0.2', '-c:v', enc, '-f', 'null', '-'], { windowsHide: true, timeout: 15000 }, (err) => res(!err)));
+  const out = [];
+  for (const k of ['nvenc', 'qsv', 'amf']) if (await test('h264_' + k)) out.push(k);
+  return (hwList = out);
+});
 ipcMain.handle('ffmpeg:run', (e, { id, args, duration }) => new Promise((resolve) => {
   if (!ffmpegPath) return resolve({ ok: false, error: 'FFmpeg not found' });
   const full = ['-hide_banner', '-y', '-progress', 'pipe:1', '-nostats', ...args];
