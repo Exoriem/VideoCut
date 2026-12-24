@@ -4,6 +4,7 @@ Szybki edytor wideo na Windowsa (Electron + FFmpeg).
 
 ## Uruchamianie
 
+- **Ekran startowy**: nowy projekt, otwieranie, import, przeciąganie plików i lista ostatnich projektów.
 - **Ze źródeł:** `npm install`, potem `npm start` (albo dwuklik na `VideoCut.bat`).
 - **Budowanie exe:** `npm install`, potem `npm run dist`. W folderze `dist` powstanie instalator (`VideoCut Setup x.y.z.exe`) i wersja przenośna (`VideoCut x.y.z.exe`).
 

@@ -22,7 +22,7 @@ const ExportView = {
     this.o = Object.assign({ format: 'mp4', height: 0, fps: 0, quality: 'high', speed: 'balanced', hw: '' }, App.settings.export, { range: R.set ? 'io' : 'all' });
     if (!FORMATS[this.o.format]) this.o.format = 'mp4';
     if (!this.hw.includes(this.o.hw)) this.o.hw = '';
-    this.dir = App.settings.exportDir || App.info.videosDir;
+    this.dir = await App.folder('exportDir');
     this.name = Store.project.seqs.length > 1 || !Store.filePath ? Store.seqName() : Store.filePath.split(/[\\/]/).pop().replace(/\.vcut$/i, '');
     document.getElementById('exportView').classList.remove('hidden'); document.getElementById('work').classList.add('hidden'); App.setMode('export');
     this.render();
@@ -52,7 +52,7 @@ const ExportView = {
     el.querySelectorAll('input[type=range]').forEach(r => App.updateRange(r));
     let to; $('#xSeek').oninput = (q) => { App.updateRange(q.target); Player.seek(fq(+q.target.value)); $('#xTc').textContent = fmtTC(Player.time); clearTimeout(to); to = setTimeout(snap, 180); };
     $('#xName').oninput = (q) => { this.name = q.target.value; };
-    $('#xDir').onclick = async (q) => { q.preventDefault(); const d = await window.api.folderDialog(); if (d) { this.dir = App.settings.exportDir = d; App.saveSettings(); this.render(); } };
+    $('#xDir').onclick = async (q) => { q.preventDefault(); const d = await window.api.folderDialog(this.dir); if (d) { this.dir = App.settings.exportDir = d; App.saveSettings(); this.render(); } };
     $('#xPre').onchange = (q) => { this.pre = q.target.value; if (this.pre) Object.assign(o, EXPORT_PRESETS[this.pre][2]); this.render(); };
     el.querySelectorAll('[data-s]').forEach(s2 => { s2.onchange = () => { const k = s2.dataset.s; o[k] = k === 'height' || k === 'fps' ? +s2.value : s2.value; if (k !== 'range') this.pre = ''; this.render(); }; });
     el.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { o[b.dataset.k] = b.dataset.v; this.pre = ''; this.render(); }; });

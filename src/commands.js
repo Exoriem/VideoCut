@@ -11,11 +11,12 @@ const CMDS = {
   newAdjust: ['Warstwa dopasowania', 'Adjustment Layer', '', () => Panels.newSynth('adjust')],
   newMatte: ['Jednolity kolor…', 'Color Matte…', '', () => Panels.newSynth('matte')],
   newBlack: ['Czarne wideo', 'Black Video', '', () => Panels.newSynth('black')],
-  open: ['Otwórz projekt…', 'Open Project…', 'Ctrl+O', async () => { if (!(await App.confirmDiscard())) return; const p = await window.api.openProjectDialog(); if (p) App.openProject(p, true); }],
+  open: ['Otwórz projekt…', 'Open Project…', 'Ctrl+O', async () => { if (!(await App.confirmDiscard())) return; const p = await window.api.openProjectDialog(await App.folder('projectDir')); if (p) App.openProject(p, true); }],
+  home: ['Ekran startowy', 'Start Screen', '', () => Start.show()],
   save: ['Zapisz', 'Save', 'Ctrl+S', () => App.saveProject(false)],
   saveAs: ['Zapisz jako…', 'Save As…', 'Ctrl+Shift+S', () => App.saveProject(true)],
   saveCopy: ['Zapisz kopię…', 'Save a Copy…', 'Ctrl+Alt+S', () => App.saveCopy()],
-  import: ['Importuj…', 'Import…', 'Ctrl+I', async () => { const p = await window.api.importDialog(); if (p.length) MediaLib.importFiles(p); }],
+  import: ['Importuj…', 'Import…', 'Ctrl+I', async () => { const p = await window.api.importDialog(Start.visible ? App.info.videosDir : undefined); if (p.length) return Start.visible ? Start.importFiles(p) : MediaLib.importFiles(p); }],
   importSrt: ['Importuj napisy (SRT)…', 'Import Captions (SRT)…', '', () => App.importSrt()],
   exportSrt: ['Napisy (SRT)…', 'Captions (SRT)…', '', () => App.exportSrt()],
   export: ['Multimedia…', 'Media…', ['Ctrl+M', 'Ctrl+E'], () => ExportView.open()],
@@ -151,7 +152,7 @@ function keyOf(e) {
 
 const Menus = {
   def: () => [
-    [L('Plik', 'File'), [{ label: L('Nowy', 'New'), sub: ['new', 'newSeq', 'newBin', '-', 'newAdjust', 'newMatte', 'newBlack'] }, 'open', '-', 'save', 'saveAs', 'saveCopy', '-', 'import', 'importSrt', '-', { label: L('Eksportuj', 'Export'), sub: ['export', 'snapshot', 'exportSrt'] }, '-', 'project', '-', 'exit']],
+    [L('Plik', 'File'), [{ label: L('Nowy', 'New'), sub: ['new', 'newSeq', 'newBin', '-', 'newAdjust', 'newMatte', 'newBlack'] }, 'open', { label: L('Otwórz ostatnie', 'Open Recent'), sub: Start.menu() }, 'home', '-', 'save', 'saveAs', 'saveCopy', '-', 'import', 'importSrt', '-', { label: L('Eksportuj', 'Export'), sub: ['export', 'snapshot', 'exportSrt'] }, '-', 'project', '-', 'exit']],
     [L('Edycja', 'Edit'), ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteInsert', 'pasteAttr', 'removeAttr', 'delete', 'ripple', '-', 'duplicate', 'selectAll', 'deselect', '-', 'keys', 'settings']],
     [L('Klip', 'Clip'), ['rename', { label: L('Etykieta', 'Label'), sub: App.labelMenu() }, '-', 'speed', 'gain', '-', 'freeze', 'freezeInsert', 'fitFrame', 'fillFrame', '-', 'insert', 'overwrite', 'replace', '-', 'enable', 'link', 'group', 'ungroup', '-', { label: L('Przesuwanie', 'Nudge'), sub: ['nudgeL', 'nudgeR', 'nudgeL5', 'nudgeR5', 'nudgeUp', 'nudgeDown'] }]],
     [L('Sekwencja', 'Sequence'), ['newSeq', 'project', '-', 'matchFrame', 'split', 'splitAll', 'trimPrev', 'trimNext', 'extend', '-', 'defVideo', 'defAudio', 'defBoth', '-', 'lift', 'extract', 'closeGaps', '-', 'zoomIn', 'zoomOut', 'zoomFit', '-', 'nextEdit', 'prevEdit', '-', 'snap', 'linked', '-', 'addVideoTrack', 'addAudioTrack', 'deleteEmptyTracks']],

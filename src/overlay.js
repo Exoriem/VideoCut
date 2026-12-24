@@ -131,8 +131,8 @@ window.Overlay = {
 
   // ---------- events
   onHover(e) {
-    if (App.picker) { this.cv.style.cursor = 'crosshair'; return; }
-    const cur = { hand: 'grab', zoom: 'zoom-in', type: 'text', rect: 'crosshair', ellipse: 'crosshair' }[Timeline.tool];
+    if (App.picker) { this.cv.style.cursor = CUR.dropper; return; }
+    const cur = ['hand', 'zoom', 'type', 'rect', 'ellipse'].includes(Timeline.tool) && Cursors.base(e);
     if (cur) { this.cv.style.cursor = cur; return; }
     const h = this.hit(e);
     this.cv.style.cursor = h ? (h.rotate ? 'alias' : h.handle ? h.handle.cur : 'move') : 'default';

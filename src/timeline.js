@@ -332,8 +332,8 @@ const Timeline = {
     this.razorLine(e);
     const c = this.clipOf(e); this.hover = c;
     if (window.Panels) Panels.cursorInfo(this.xToTime(e));
-    let cur = '';
-    if (c && !Store.isLocked(c) && !e.target.classList.contains('clip-handle') && (this.tool === 'select' || this.tool === 'pen')) { const h = this.bandHit(c, e); if (h) cur = h.i !== undefined ? 'pointer' : 'ns-resize'; }
+    const edge = c ? this.edgeOf(e, c) : null, band = c && !edge && (this.tool === 'select' || this.tool === 'pen') ? this.bandHit(c, e) : null;
+    const cur = c ? Cursors.clip(e, c, edge, band) : Cursors.base(e);
     this.tracksEl.style.cursor = cur; if (c && this.clipEls[c.id]) this.clipEls[c.id].style.cursor = cur;
   },
   edgeOf(e, c) { // which edge a trimming tool grabs

@@ -206,7 +206,8 @@ ipcMain.handle('app:info', async () => (await boot, {
   ffmpeg: ffmpegPath, ffprobe: ffprobePath, tempDir,
   version: app.getVersion(),
   argvFile: process.argv.find(a => a.toLowerCase().endsWith('.vcut')) || null,
-  videosDir: app.getPath('videos')
+  videosDir: app.getPath('videos'),
+  defaultDir: path.join(app.getPath('videos'), 'VideoCut') // projects and exports, unless changed in Preferences
 }));
 ipcMain.handle('settings:load', () => loadSettings());
 ipcMain.handle('settings:save', async (e, s) => {
@@ -216,8 +217,9 @@ ipcMain.handle('settings:save', async (e, s) => {
   return { ffmpeg: ffmpegPath, ffprobe: ffprobePath };
 });
 
-ipcMain.handle('dialog:import', async () => {
+ipcMain.handle('dialog:import', async (e, dir) => {
   const r = await dialog.showOpenDialog(win, {
+    defaultPath: dir,
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: 'Media', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv', 'flv', 'mpg', 'mpeg', 'ts', 'mts', '3gp', 'ogv', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'wma', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'] },
@@ -226,8 +228,8 @@ ipcMain.handle('dialog:import', async () => {
   });
   return r.canceled ? [] : r.filePaths;
 });
-ipcMain.handle('dialog:openProject', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'VideoCut', extensions: ['vcut'] }] });
+ipcMain.handle('dialog:openProject', async (e, dir) => {
+  const r = await dialog.showOpenDialog(win, { defaultPath: dir, properties: ['openFile'], filters: [{ name: 'VideoCut', extensions: ['vcut'] }] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('dialog:open', async (e, opts) => {
@@ -238,8 +240,8 @@ ipcMain.handle('dialog:save', async (e, opts) => {
   const r = await dialog.showSaveDialog(win, opts);
   return r.canceled ? null : r.filePath;
 });
-ipcMain.handle('dialog:folder', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+ipcMain.handle('dialog:folder', async (e, dir) => {
+  const r = await dialog.showOpenDialog(win, { defaultPath: dir, properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('dialog:confirm', async (e, { message, buttons, detail }) => {
@@ -249,6 +251,8 @@ ipcMain.handle('dialog:confirm', async (e, { message, buttons, detail }) => {
 
 ipcMain.handle('fs:readText', (e, p) => fs.readFileSync(p, 'utf8'));
 ipcMain.handle('fs:writeText', (e, p, txt) => { fs.writeFileSync(p, txt, 'utf8'); return true; });
+// creates the folder when needed; false if that is impossible (e.g. an unplugged drive)
+ipcMain.handle('fs:ensureDir', (e, d) => { try { if (!path.isAbsolute(d)) return false; fs.mkdirSync(d, { recursive: true }); return true; } catch { return false; } });
 ipcMain.handle('fs:exists', (e, p) => fs.existsSync(p));
 ipcMain.handle('fs:writeDataUrl', (e, p, dataUrl) => {
   const b64 = dataUrl.split(',')[1];

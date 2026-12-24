@@ -7,7 +7,7 @@ const TEXT_PRESETS = {
 };
 const ACCENTS = ['#4096f3', '#7c5cff', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
 const LAYOUT = { srcW: 0.46, sideW: 330, prjW: 400, botH: 0.45 };
-const DEFAULT_SETTINGS = { v: 2, lang: 'pl', theme: 'dark', accent: '#4096f3', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
+const DEFAULT_SETTINGS = { v: 2, lang: 'pl', theme: 'dark', accent: '#4096f3', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', projectDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
 const WS_DEF = { editing: { source: 'source', project: 'project', side: null }, color: { source: 'scopes', project: 'project', side: 'lumetri' }, effects: { source: 'controls', project: 'effects', side: 'lumetri' }, audio: { source: 'mixer', project: 'project', side: 'sound' }, graphics: { source: 'controls', project: 'project', side: 'graphics' } };
 const PANEL_FRAME = { source: 'frSource', controls: 'frSource', mixer: 'frSource', scopes: 'frSource', program: 'frProgram', lumetri: 'frSide', graphics: 'frSide', sound: 'frSide', project: 'frProject', effects: 'frProject', markers: 'frProject', history: 'frProject', info: 'frProject', timeline: 'frTimeline' };
 const byId = (id) => document.getElementById(id);
@@ -30,7 +30,7 @@ const App = {
     hydrateIcons();
     Store.project = newProject(); // everything below may read the project
 
-    Player.init(); this.buildTools(); Timeline.init(); Panels.init(); Monitor.init(); Overlay.init();
+    Player.init(); this.buildTools(); Timeline.init(); Panels.init(); Monitor.init(); Overlay.init(); Cursors.init();
     Store.on('change', (o) => {
       Timeline.render(); Player.gc();
       if (o.seq) { Player.resize(); this.updateRes(); this.renderSeqTabs(); }
@@ -52,8 +52,9 @@ const App = {
     window.api.onOpenFile(f => this.openProject(f));
     if (!this.info.ffmpeg) toast(t('set.ffmpegMissing'), true);
     this.autosavePath = this.info.tempDir + '\\autosave.vcut';
-    if (this.info.argvFile) this.openProject(this.info.argvFile);
-    else if (await window.api.exists(this.autosavePath)) {
+    if (this.info.argvFile) this.openProject(this.info.argvFile).then(() => { if (!Store.filePath) Start.show(); });
+    else Start.show();
+    if (!this.info.argvFile && await window.api.exists(this.autosavePath)) {
       const txt = await window.api.readText(this.autosavePath);
       if (txt && txt.length > 10) {
         const r = await window.api.confirm({ message: t('msg.recover'), buttons: [t('msg.recoverYes'), t('msg.recoverNo')] });
@@ -83,13 +84,13 @@ const App = {
     const bar = byId('prgBar'); bar.addEventListener('mousedown', (e) => { const mv = (q) => { const r = bar.getBoundingClientRect(); go(fq(clamp((q.clientX - r.left) / r.width, 0, 1) * Store.duration())); }, up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); }; mv(e); addEventListener('mousemove', mv); addEventListener('mouseup', up); });
 
     const drop = byId('frProject');
-    window.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) drop.classList.add('drop-over'); });
-    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('drop-over'); });
+    window.addEventListener('dragover', (e) => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) (Start.visible ? Start.el : drop).classList.add('drop-over'); });
+    window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) { drop.classList.remove('drop-over'); Start.el.classList.remove('drop-over'); } });
     window.addEventListener('drop', async (e) => {
-      e.preventDefault(); drop.classList.remove('drop-over'); if (!e.dataTransfer.files.length) return;
+      e.preventDefault(); drop.classList.remove('drop-over'); Start.el.classList.remove('drop-over'); if (!e.dataTransfer.files.length) return;
       const paths = [...e.dataTransfer.files].map(f => window.api.pathForFile(f)).filter(Boolean), proj = paths.find(p => /\.vcut$/i.test(p)); if (proj) return this.openProject(proj);
       const srt = paths.filter(p => /\.srt$/i.test(p)); for (const p of srt) await this.importSrt(p);
-      const rest = paths.filter(p => !/\.srt$/i.test(p)); if (rest.length) MediaLib.importFiles(rest);
+      const rest = paths.filter(p => !/\.srt$/i.test(p)); if (rest.length) Start.visible ? Start.importFiles(rest) : MediaLib.importFiles(rest); else if (srt.length) Start.hide();
     });
     window.addEventListener('keydown', (e) => this.onKey(e));
     document.addEventListener('mousedown', (e) => { if (!e.target.closest('.ctx')) this.hideCtx(); });
@@ -110,7 +111,7 @@ const App = {
     });
   },
   buildTools() { const el = byId('tools'); el.innerHTML = ''; for (const [k, v] of Object.entries(TOOLS)) { const b = document.createElement('button'); b.className = 'tool'; b.dataset.tool = k; b.innerHTML = icon(v[3]); b.addEventListener('click', () => this.setTool(k)); el.appendChild(b); } },
-  setTool(k) { Timeline.tool = k; Timeline.razorLine(null); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === k)); if (Timeline.tracksEl) { Timeline.tracksEl.dataset.tool = k; Timeline.tracksEl.style.cursor = ''; for (const id in Timeline.clipEls) Timeline.clipEls[id].style.cursor = ''; Timeline.queueVisuals(); } },
+  setTool(k) { Timeline.tool = k; const at = Cursors.last; Timeline.razorLine(null); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === k)); if (Timeline.tracksEl) { Timeline.tracksEl.dataset.tool = k; Timeline.tracksEl.style.cursor = Cursors.base(); for (const id in Timeline.clipEls) Timeline.clipEls[id].style.cursor = ''; if (at && at.target.isConnected) (at.target.closest('#tracks') ? Timeline : Overlay).onHover(at); Timeline.queueVisuals(); } },
   setFocus(name, frame) { this.focus = name; const f = frame || byId(PANEL_FRAME[name]); document.querySelectorAll('[data-frame]').forEach(x => x.classList.toggle('focused', x === f)); },
   setMode(m) { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m)); },
 
@@ -138,7 +139,7 @@ const App = {
     byId('ddZoom').textContent = (Player.zoom === 'fit' ? L('Dopasuj', 'Fit') : Math.round(Player.zoom * 100) + '%') + ' ▾'; byId('ddQual').textContent = { full: L('Pełna', 'Full'), half: '1/2', quarter: '1/4' }[this.settings.previewQuality] + ' ▾';
   },
   relabel() {
-    LANG = this.settings.lang; applyI18n();
+    LANG = this.settings.lang; applyI18n(); if (Start.visible) Start.render();
     const lk = (s) => L(...s.split('|'));
     document.querySelectorAll('[data-l]').forEach(e => { e.textContent = lk(e.dataset.l); }); document.querySelectorAll('[data-lt]').forEach(e => { e.title = lk(e.dataset.lt); });
     document.querySelectorAll('[data-cmd]:not([data-mode])').forEach(b => { const k = cmdKeys(b.dataset.cmd)[0]; b.title = cmdName(b.dataset.cmd) + (k ? ' (' + keyLabel(k) + ')' : ''); });
@@ -158,12 +159,13 @@ const App = {
     if (!byId('modalLayer').classList.contains('hidden')) { if (e.key === 'Escape') this.closeModal(); return; }
     if (!byId('exportView').classList.contains('hidden')) { if (e.key === 'Escape') ExportView.close(); return; }
     const k = keyOf(e); if (!k) return;
+    if (Start.visible) { if (e.key === 'Escape') return Start.hide(); const s = Start.KEEP.find(c => cmdKeys(c).includes(k)); if (s) { e.preventDefault(); if (!e.repeat) this.cmd(s); } return; }
     if (this.focus === 'project' && k === 'Delete') { e.preventDefault(); return Panels.deleteSelected(); }
     const id = Object.keys(CMDS).find(c => cmdKeys(c).includes(k));
     if (id) { e.preventDefault(); if (e.repeat && !/Frame|back5|fwd5|nudge|zoom|Edit$|vol/.test(id)) return; this.cmd(id); }
   },
   async cmd(id) {
-    const c = CMDS[id]; if (!c) return;
+    const c = CMDS[id]; if (!c) return; if (Start.visible && !Start.KEEP.includes(id)) Start.hide();
     Store.nextLabel = cmdName(id);
     try { const r = c[3](); Store.nextLabel = null; await r; } catch (err) { Store.nextLabel = null; console.error(err); toast(String(err.message || err), true); }
   },
@@ -295,9 +297,9 @@ const App = {
     for (const [a, z, x] of list) { const c = makeClip('text', tr.id, fq(a), null, { out: Math.max(frameDur(), r5(fq(z) - fq(a))), caption: true, name: x.split('\n')[0] }), { _x, _y, ...s } = TEXT_PRESETS.caption; Object.assign(c.text, s, { content: x, size: Math.round(46 * H) }); c.transform.y = 0.4; add.push(c); }
     Store.project.clips.push(...add); Edit.overlaps(add); tr.label = tr.label || L('Napisy', 'Captions'); Store.changed(); toast(L('Napisy: ', 'Captions: ') + add.length);
   },
-  async exportSrt() { let l = Store.project.clips.filter(c => c.kind === 'text' && c.caption); if (!l.length) l = Store.project.clips.filter(c => c.kind === 'text'); if (!l.length) return toast(L('Na osi czasu nie ma napisów', 'There are no captions on the timeline'), true); const p = await window.api.saveDialog({ defaultPath: (this.settings.exportDir || this.info.videosDir) + '\\' + Store.seqName() + '.srt', filters: [{ name: 'SRT', extensions: ['srt'] }] }); if (!p) return; await window.api.writeText(p, this.srt(l)); toast(t('msg.saved')); },
+  async exportSrt() { let l = Store.project.clips.filter(c => c.kind === 'text' && c.caption); if (!l.length) l = Store.project.clips.filter(c => c.kind === 'text'); if (!l.length) return toast(L('Na osi czasu nie ma napisów', 'There are no captions on the timeline'), true); const p = await window.api.saveDialog({ defaultPath: await this.folder('exportDir') + '\\' + Store.seqName() + '.srt', filters: [{ name: 'SRT', extensions: ['srt'] }] }); if (!p) return; await window.api.writeText(p, this.srt(l)); toast(t('msg.saved')); },
   srt(l) { const T = (s) => { const q = Math.round(s * 1000), z = (n, k = 2) => String(n).padStart(k, '0'); return z(Math.floor(q / 3600000)) + ':' + z(Math.floor(q / 60000) % 60) + ':' + z(Math.floor(q / 1000) % 60) + ',' + z(q % 1000, 3); }; return l.sort((a, b) => a.start - b.start).map((c, i) => (i + 1) + '\r\n' + T(c.start) + ' --> ' + T(clipEnd(c)) + '\r\n' + c.text.content.replace(/\n/g, '\r\n') + '\r\n').join('\r\n'); },
-  async snapshot() { const url = inSource() && Monitor.el && Monitor.el.videoWidth ? (() => { const c = document.createElement('canvas'); c.width = Monitor.el.videoWidth; c.height = Monitor.el.videoHeight; c.getContext('2d').drawImage(Monitor.el, 0, 0); try { return c.toDataURL(); } catch { return null; } })() : null; const u = url || Player.snapshotDataUrl(), p = await window.api.saveDialog({ defaultPath: (this.settings.exportDir || this.info.videosDir) + '\\' + Store.seqName() + '_' + fmtTC(Player.time).replace(/:/g, '-') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; await window.api.writeDataUrl(p, u); toast(t('msg.frameSaved')); },
+  async snapshot() { const url = inSource() && Monitor.el && Monitor.el.videoWidth ? (() => { const c = document.createElement('canvas'); c.width = Monitor.el.videoWidth; c.height = Monitor.el.videoHeight; c.getContext('2d').drawImage(Monitor.el, 0, 0); try { return c.toDataURL(); } catch { return null; } })() : null; const u = url || Player.snapshotDataUrl(), p = await window.api.saveDialog({ defaultPath: await this.folder('exportDir') + '\\' + Store.seqName() + '_' + fmtTC(Player.time).replace(/:/g, '-') + '.png', filters: [{ name: 'PNG', extensions: ['png'] }] }); if (!p) return; await window.api.writeDataUrl(p, u); toast(t('msg.frameSaved')); },
 
   // ---------------------------------------------------------------- status
   updateTime() { const f = Store.project.settings.fps, tc = fmtTC(Player.time, f), d = Store.duration(); for (const id of ['timeCur', 'tlTC']) if (!byId(id).querySelector('input')) byId(id).textContent = tc; byId('timeDur').textContent = fmtTC(Store.range().set ? Store.range().e - Store.range().s : d, f); byId('prgHead').style.left = (d ? clamp(Player.time / d, 0, 1) * 100 : 0) + '%'; Inspector.values(); },
@@ -310,13 +312,15 @@ const App = {
 
   // ---------------------------------------------------------------- project files
   serialize() { return JSON.stringify({ app: 'VideoCut', ...Store.project }, null, 1); },
-  askPath() { return window.api.saveDialog({ defaultPath: Store.filePath || (this.settings.exportDir || this.info.videosDir) + '\\' + L('projekt', 'project') + '.vcut', filters: [{ name: 'VideoCut', extensions: ['vcut'] }] }); },
-  async saveProject(as) { let p = Store.filePath; if (!p || as) { p = await this.askPath(); if (!p) return false; } await window.api.writeText(p, this.serialize()); Store.filePath = p; Store.setDirty(false); window.api.writeText(this.autosavePath, ''); Panels.renderProject(); toast(t('msg.saved')); return true; },
+  // folder for projects ('projectDir') or exports ('exportDir'): the one from Preferences, else Videos\VideoCut
+  async folder(key) { const d = this.settings[key]; if (d && await window.api.ensureDir(d)) return d; await window.api.ensureDir(this.info.defaultDir); return this.info.defaultDir; },
+  async askPath() { return window.api.saveDialog({ defaultPath: Store.filePath || await this.folder('projectDir') + '\\' + L('projekt', 'project') + '.vcut', filters: [{ name: 'VideoCut', extensions: ['vcut'] }] }); },
+  async saveProject(as) { let p = Store.filePath; if (!p || as) { p = await this.askPath(); if (!p) return false; } await window.api.writeText(p, this.serialize()); Store.filePath = p; Store.setDirty(false); window.api.writeText(this.autosavePath, ''); Start.remember(p); Panels.renderProject(); toast(t('msg.saved')); return true; },
   async saveCopy() { const p = await this.askPath(); if (p) { await window.api.writeText(p, this.serialize()); toast(t('msg.saved')); } },
-  async openProject(p, skip) { if (!skip && Store.dirty && !(await this.confirmDiscard())) return; try { this.loadProjectData(JSON.parse(await window.api.readText(p)), p); toast(t('msg.opened')); } catch (e) { toast('Error: ' + e.message, true); } },
+  async openProject(p, skip) { if (!skip && Store.dirty && !(await this.confirmDiscard())) return; if (!(await window.api.exists(p))) { if (Start.visible) Start.renderRecent(); return toast(L('Nie znaleziono pliku: ', 'File not found: ') + p, true); } try { this.loadProjectData(JSON.parse(await window.api.readText(p)), p); Start.remember(p); toast(t('msg.opened')); } catch (e) { toast('Error: ' + e.message, true); } },
   loadProjectData(j, filePath) {
     const P = normalizeProject(j); Player.pause(); Monitor.close(); for (const id in Player.els) Player.dropEl(id); MediaLib.cache = {}; Player.time = 0; Panels.bin = null; Panels.sel.clear();
-    Store.load(P, filePath); Edit.nameTracks(); this.updateTitle(); let miss = 0;
+    Store.load(P, filePath); Start.hide(); Edit.nameTracks(); this.updateTitle(); let miss = 0;
     const cubes = new Set([P, ...P.seqs.map(s => s.data)].flatMap(d => d ? d.clips.flatMap(c => c.effects.map(e => e.p.lut)) : []).filter(Boolean)); Promise.all([...cubes].map(loadCube)).then(() => Player.render());
     Promise.all(P.media.map(m => MediaLib.prepare(m).then(() => { if (MediaLib.cache[m.id]?.status === 'missing') miss++; }))).then(() => { if (miss) toast(t('msg.missingMedia', { n: miss }) + L(' – PPM na pliku w panelu Projekt → Połącz media ponownie', ' – right-click the file in Project → Link Media'), true); });
     setTimeout(() => { Timeline._fit = null; Timeline.zoomFit(); }, 50);
@@ -395,7 +399,7 @@ const App = {
         </div><div data-page="perf">
         <div class="field"><label>${t('set.previewQuality')}</label>${seg('previewQuality', [['full', t('set.full')], ['half', t('set.half')], ['quarter', t('set.quarter')]])}</div>
         <div class="field"><label class="chk"><input type="checkbox" data-chk="autosave" ${s.autosave ? 'checked' : ''}>${t('set.autosave')}</label></div>
-        <div class="field"><label>${t('set.exportDir')}</label><div class="field-row"><input class="inp" id="setExportDir" value="${escapeHtml(s.exportDir || this.info.videosDir)}"><button class="btn" id="setBrowseExp">${t('set.browse')}</button></div></div>
+        ${[['projectDir', L('Domyślny folder projektów', 'Default project folder')], ['exportDir', t('set.exportDir')]].map(([k, n]) => `<div class="field"><label>${n}</label><div class="field-row"><input class="inp" data-dir="${k}" value="${escapeHtml(s[k] || this.info.defaultDir)}"><button class="btn" data-browse="${k}">${t('set.browse')}</button></div></div>`).join('')}
         <div class="field"><label>${t('set.ffmpeg')}</label><div class="field-row"><input class="inp" id="setFfmpeg" value="${escapeHtml(s.ffmpegDir || '')}"><button class="btn" id="setBrowseFf">${t('set.browse')}</button></div>
           <div id="ffStatus">${this.info.ffmpeg ? `<span class="ok-text">${t('set.ffmpegFound')} ${escapeHtml(this.info.ffmpeg)}</span>` : `<span class="err-text">${t('set.ffmpegMissing')}</span>`}</div></div>
         </div><div data-page="about">${this.aboutHtml()}</div>
@@ -423,8 +427,11 @@ const App = {
       }));
       m.querySelectorAll('[data-chk]').forEach(ch => ch.addEventListener('change', () => { s[ch.dataset.chk] = ch.checked; this.saveSettings(); Timeline.queueVisuals(); }));
       m.querySelector('#setImgDur').addEventListener('change', (e) => { s.defaultImageDur = clamp(parseFloat(e.target.value) || 5, 0.5, 120); this.saveSettings(); });
-      m.querySelector('#setExportDir').addEventListener('change', (e) => { s.exportDir = e.target.value; this.saveSettings(); });
-      m.querySelector('#setBrowseExp').addEventListener('click', async () => { const d = await window.api.folderDialog(); if (d) { s.exportDir = d; m.querySelector('#setExportDir').value = d; this.saveSettings(); } });
+      m.querySelectorAll('[data-dir]').forEach(i => { // an empty field or an unusable path brings the default folder back
+        const k = i.dataset.dir, set = async (d) => { d = d.trim(); if (d && d !== this.info.defaultDir && !(await window.api.ensureDir(d))) { toast(L('Nie można użyć tego folderu: ', 'This folder cannot be used: ') + d, true); d = ''; } s[k] = d === this.info.defaultDir ? '' : d; i.value = s[k] || this.info.defaultDir; this.saveSettings(); };
+        i.addEventListener('change', () => set(i.value));
+        m.querySelector(`[data-browse=${k}]`).addEventListener('click', async () => { const d = await window.api.folderDialog(await this.folder(k)); if (d) set(d); });
+      });
       const ffUpdate = async () => {
         await this.saveSettings();
         m.querySelector('#ffStatus').innerHTML = this.info.ffmpeg ? `<span class="ok-text">${t('set.ffmpegFound')} ${escapeHtml(this.info.ffmpeg)}</span>` : `<span class="err-text">${t('set.ffmpegMissing')}</span>`;
