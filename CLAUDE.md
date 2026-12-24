@@ -27,6 +27,11 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - Nową komendę dopisz do `CMDS` w `commands.js`, efekt do `EFFECTS`, przejście do `TRANS`. Efekt musi wyglądać tak samo w podglądzie i w eksporcie.
 - Uwaga: napisy mają metodę `sub` (`'-'.sub`), więc typ elementu menu sprawdzaj przed `x.sub`.
 - Nowe napisy dodawaj w obu językach.
+- Oś czasu trzyma w stronie tylko klipy w pobliżu widocznego fragmentu. `Timeline.clipEls[id]` może nie istnieć, więc położenie licz z danych klipu, a nie z elementu.
+- `Timeline.drawVisuals` rysuje klip ponownie tylko przy zmianie klucza. Nową rzecz widoczną na klipie dopisz do `key`.
+- Eksport uruchamiaj przez `Exporter.export`. Powyżej `MAX_V` klipów obrazu lub `MAX_A` dźwięku dzieli on pracę na części (`ffmpeg:parts`), bo jedno polecenie przekracza limit długości w Windowsie.
+- Serwer mediów działa na 12 portach, bo Chromium dopuszcza 6 połączeń na port. Adres pliku bierz z `MediaLib.url`.
+- Zadania dla mediów (analiza, proxy, miniatury, fale dźwięku) idą przez kolejki `LIMIT` w `media.js`. Fale są zapisywane w `userData/peaks`.
 - Program działa w jednej instancji na folder danych. Wersja przenośna czeka z oknem ładowania na plik z `VC_READY_FILE`.
 - Test: `VC_TEST_SCRIPT=<plik.js>` wykonuje skrypt w oknie, wypisuje wynik i zamyka program. Używaj osobnego `--user-data-dir` oraz osobnych `TEMP`/`TMP`, żeby nie ruszyć ustawień i autozapisu użytkownika. Przy kilku oknach naraz dodaj `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion`, bo Chromium usypia zasłonięte okna.
 

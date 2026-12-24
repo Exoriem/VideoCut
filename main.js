@@ -5,12 +5,12 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
+const { pipeline } = require('stream');
 const { spawn, execFile } = require('child_process');
 
 const AUTHOR_URL = 'https://github.com/Exoriem';
 let win = null;
-let mediaServer = null;
-let mediaPort = 0;
+let mediaPorts = [];
 const mediaToken = crypto.randomBytes(16).toString('hex');
 const tempDir = path.join(os.tmpdir(), 'videocut');
 fs.mkdirSync(tempDir, { recursive: true });
@@ -53,21 +53,25 @@ const MIME = {
   '.flac': 'audio/flac', '.opus': 'audio/ogg', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp'
 };
-function startMediaServer() {
-  return new Promise((resolve) => {
-    mediaServer = http.createServer((req, res) => {
+// Chromium opens at most 6 connections per host and port and a loaded <video> keeps one, so the media is served on several ports
+const MEDIA_PORTS = 12;
+const sendFile = (res, file, opts) => pipeline(fs.createReadStream(file, { highWaterMark: 512 * 1024, ...opts }), res, () => {}); // closes the file when a seek aborts the request
+async function startMediaServer() {
+  const one = () => new Promise((resolve, reject) => {
+    const server = http.createServer(async (req, res) => {
       try {
         const url = new URL(req.url, 'http://127.0.0.1');
         const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range', 'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges' };
         if (req.method === 'OPTIONS') { res.writeHead(204, headers); return res.end(); }
         if (url.pathname !== '/' + mediaToken + '/media') { res.writeHead(403, headers); return res.end(); }
         const file = url.searchParams.get('p');
-        if (!file || !fs.existsSync(file)) { res.writeHead(404, headers); return res.end(); }
-        const stat = fs.statSync(file);
+        const stat = file && await fs.promises.stat(file).catch(() => null);
+        if (!stat || !stat.isFile()) { res.writeHead(404, headers); return res.end(); }
         const type = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
         const range = req.headers.range;
         headers['Content-Type'] = type;
         headers['Accept-Ranges'] = 'bytes';
+        headers['Cache-Control'] = 'no-store'; // local files: no second copy in the disk cache
         if (range) {
           const m = /bytes=(\d*)-(\d*)/.exec(range);
           let start = m[1] ? parseInt(m[1], 10) : 0;
@@ -79,19 +83,21 @@ function startMediaServer() {
           headers['Content-Length'] = end - start + 1;
           res.writeHead(206, headers);
           if (req.method === 'HEAD') return res.end();
-          fs.createReadStream(file, { start, end }).on('error', () => res.end()).pipe(res);
+          sendFile(res, file, { start, end });
         } else {
           headers['Content-Length'] = stat.size;
           res.writeHead(200, headers);
           if (req.method === 'HEAD') return res.end();
-          fs.createReadStream(file).on('error', () => res.end()).pipe(res);
+          sendFile(res, file);
         }
       } catch (e) {
         try { res.writeHead(500); res.end(); } catch {}
       }
     });
-    mediaServer.listen(0, '127.0.0.1', () => { mediaPort = mediaServer.address().port; resolve(); });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server.address().port));
   });
+  mediaPorts = await Promise.all(Array.from({ length: MEDIA_PORTS }, one));
 }
 
 // ---------------------------------------------------------------- settings
@@ -195,6 +201,7 @@ app.whenReady().then(() => {
   boot = Promise.all([resolveBinaries(loadSettings().ffmpegDir), startMediaServer()]).then(() => setSplash(50));
   createWindow();
 });
+app.whenReady().then(() => setTimeout(prunePeaks, 20000));
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { try { for (const f of fs.readdirSync(tempDir)) if (f.startsWith('txt_') || f.startsWith('exp_')) fs.unlinkSync(path.join(tempDir, f)); } catch {} });
 
@@ -202,7 +209,7 @@ app.on('will-quit', () => { try { for (const f of fs.readdirSync(tempDir)) if (f
 ipcMain.handle('app:close', () => { win.close(); });
 ipcMain.handle('app:ready', () => { setSplash(100); showMain(); });
 ipcMain.handle('app:info', async () => (await boot, {
-  mediaBase: `http://127.0.0.1:${mediaPort}/${mediaToken}/media?p=`,
+  mediaBases: mediaPorts.map(p => `http://127.0.0.1:${p}/${mediaToken}/media?p=`),
   ffmpeg: ffmpegPath, ffprobe: ffprobePath, tempDir,
   version: app.getVersion(),
   argvFile: process.argv.find(a => a.toLowerCase().endsWith('.vcut')) || null,
@@ -300,7 +307,21 @@ ipcMain.handle('media:probe', (e, file) => new Promise((resolve) => {
 }));
 
 // waveform peaks: 100 per second, mono
-ipcMain.handle('media:peaks', (e, file) => new Promise((resolve) => {
+// and kept on disk, so an opened project does not decode all of its sound again
+const peaksDir = () => path.join(app.getPath('userData'), 'peaks');
+ipcMain.handle('media:peaks', async (e, file) => {
+  const st = await fs.promises.stat(file).catch(() => null); if (!st) return null;
+  const at = path.join(peaksDir(), crypto.createHash('sha1').update([file.toLowerCase(), st.size, st.mtimeMs].join('|')).digest('hex') + '.pk');
+  const b = await fs.promises.readFile(at).catch(() => null);
+  if (b && b.length) { fs.promises.utimes(at, new Date(), new Date()).catch(() => {}); return Float32Array.from(new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), v => v / 32768); }
+  const pk = await readPeaks(file); if (!pk) return null;
+  try { await fs.promises.mkdir(peaksDir(), { recursive: true }); await fs.promises.writeFile(at + '.tmp', Buffer.from(Uint16Array.from(pk, v => Math.round(v * 32768)).buffer)); await fs.promises.rename(at + '.tmp', at); } catch {}
+  return Float32Array.from(pk);
+});
+async function prunePeaks() { // keep the 400 most recently used files
+  try { const l = await Promise.all((await fs.promises.readdir(peaksDir())).map(async f => ({ f: path.join(peaksDir(), f), t: (await fs.promises.stat(path.join(peaksDir(), f))).mtimeMs }))); for (const x of l.sort((a, b) => b.t - a.t).slice(400)) await fs.promises.unlink(x.f); } catch {}
+}
+const readPeaks = (file) => new Promise((resolve) => {
   if (!ffmpegPath) return resolve(null);
   const p = spawn(ffmpegPath, ['-v', 'quiet', '-i', file, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], { windowsHide: true });
   const peaks = [];
@@ -318,7 +339,7 @@ ipcMain.handle('media:peaks', (e, file) => new Promise((resolve) => {
   });
   p.on('error', () => resolve(null));
   p.on('close', () => { if (count) peaks.push(max / 32768); resolve(peaks); });
-}));
+});
 
 // generic ffmpeg runner with progress
 const jobs = new Map();
@@ -356,8 +377,51 @@ ipcMain.handle('ffmpeg:run', (e, { id, args, duration }) => new Promise((resolve
     resolve({ ok: code === 0, cancelled, code, error: code === 0 ? null : errLog.slice(-3000) });
   });
 }));
+// export in parts (see Exporter.export): sound groups first, then the picture parts piped in order into one encoder
+ipcMain.handle('ffmpeg:parts', async (e, { id, audio, video, args, duration, temp, output }) => {
+  if (!ffmpegPath) return { ok: false, error: 'FFmpeg not found' };
+  const live = new Set(); let cancelled = false, failed = null, done = 0, writing = false;
+  const wa = audio.length ? (video.length ? 0.08 : 0.8) : 0;
+  const report = (p) => { if (!e.sender.isDestroyed()) e.sender.send('ffmpeg:progress', { id, progress: Math.max(0, Math.min(1, p)) }); };
+  const stop = () => { for (const p of live) try { p.kill(); } catch {} };
+  const start = (a, stdio) => {
+    const p = spawn(ffmpegPath, ['-hide_banner', '-y', '-nostats', ...a], { windowsHide: true, stdio }); live.add(p); let log = '';
+    p.stderr.on('data', d => { log = (log + d).slice(-20000); });
+    p.done = new Promise(res => { p.on('error', err => { live.delete(p); res(String(err)); }); p.on('close', code => { live.delete(p); res(code === 0 ? null : log.slice(-3000) || 'exit ' + code); }); }).then(err => { if (err && !failed) { failed = err; stop(); } return err; });
+    if (cancelled || failed) p.kill();
+    return p;
+  };
+  jobs.set(id, { parts: true, cancelled() { cancelled = true; stop(); } });
+  try {
+    const next = audio.map(a => a.args);
+    await Promise.all([1, 2, 3].map(async () => { while (next.length && !failed && !cancelled) { await start(next.shift(), ['ignore', 'ignore', 'pipe']).done; report(wa * ++done / audio.length); } }));
+    if (!failed && !cancelled) {
+      writing = true;
+      const enc = start(['-progress', 'pipe:1', ...args], [video.length ? 'pipe' : 'ignore', 'pipe', 'pipe']);
+      enc.stdout.on('data', d => { const m = d.toString().match(/out_time_us=(\d+)/g); if (m) report(wa + (1 - wa) * parseInt(m[m.length - 1].split('=')[1], 10) / 1e6 / duration); });
+      if (video.length) {
+        enc.stdin.on('error', () => {});
+        const open = (i) => { const p = video[i] && start(video[i].args, ['ignore', 'pipe', 'pipe']); if (p) p.stdout.pause(); return p; };
+        let cur = open(0);
+        for (let i = 0; cur && !failed && !cancelled; i++) { // the next part already warms up while this one is being encoded
+          const nx = open(i + 1);
+          await new Promise(res => { if (cur.stdout.destroyed) return res(); cur.stdout.on('error', res); cur.stdout.on('close', res); enc.once('close', res); cur.stdout.pipe(enc.stdin, { end: false }); });
+          await cur.done; cur = nx;
+        }
+        enc.stdin.end();
+      }
+      await enc.done;
+    }
+  } finally {
+    stop(); jobs.delete(id);
+    for (const f of temp) if (path.dirname(f) === tempDir) fs.promises.unlink(f).catch(() => {});
+    if (writing && (cancelled || failed)) await fs.promises.unlink(output).catch(() => {});
+  }
+  return { ok: !failed && !cancelled, cancelled, error: failed };
+});
 ipcMain.handle('ffmpeg:cancel', (e, id) => {
   const p = jobs.get(id);
+  if (p && p.parts) { p.cancelled(); return true; }
   if (p) { p.cancelled(); try { p.stdin.write('q'); } catch {} setTimeout(() => { try { p.kill(); } catch {} }, 1500); }
   return true;
 });

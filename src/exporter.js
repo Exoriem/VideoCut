@@ -37,8 +37,45 @@ function kfExpr(c, path, T, f = (v) => v) {
 }
 
 const Exporter = {
+  // A short sequence is one FFmpeg process. A longer one is rendered in parts: every process opens only a few clips,
+  // the raw pictures go one after another into a single encoder, and the sound is mixed in groups of clips beforehand.
+  // This keeps memory flat, avoids the Windows limit on command length and is faster than one graph with all the clips.
+  MAX_V: 12, MAX_A: 32,
+  async export(opts, id) {
+    const P = Store.project, fmt = FORMATS[opts.format], rs = opts.rangeStart || 0, re = opts.rangeEnd || Store.duration(), ext = extMap(), FPS = opts.fps || P.settings.fps;
+    const inR = (c) => { const x = ext[c.id] || NO_EXT; return c.enabled !== false && c.start - x.l < re && clipEnd(c) + x.r > rs; };
+    const vt = new Set(P.tracks.filter(x => x.type === 'video' && !x.hidden).map(x => x.id));
+    const V = fmt.video ? P.clips.filter(c => vt.has(c.trackId) && inR(c)) : [], A = fmt.noAudio ? [] : P.clips.filter(c => c.kind === 'audio' && !c.muted && Store.audible(Store.getTrack(c.trackId)) && inR(c));
+    if (V.length <= this.MAX_V && A.length <= this.MAX_A) { const j = await this.build(opts); return window.api.runFfmpeg({ id, args: j.args, duration: j.duration }); }
+
+    // sound: groups of clips next to each other in time, each a temporary file placed at its start
+    A.sort((a, b) => a.start - b.start);
+    const audio = [], files = [];
+    for (let i = 0; i < A.length; i += this.MAX_A) {
+      const g = A.slice(i, i + this.MAX_A), a = Math.max(rs, Math.min(...g.map(c => c.start - (ext[c.id] || NO_EXT).l))), b = Math.min(re, Math.max(...g.map(c => clipEnd(c) + (ext[c.id] || NO_EXT).r)));
+      if (b - a < 0.005) continue;
+      const out = await window.api.tempPath('exp', 'mka');
+      audio.push({ args: (await this.build({ ...opts, stage: 'audio', clips: new Set(g.map(c => c.id)), rangeStart: a, rangeEnd: b, output: out })).args }); files.push({ file: out, at: a - rs });
+    }
+    // picture: cut at clip edges, on whole frames
+    const video = [], total = Math.max(1, Math.round((re - rs) * FPS));
+    if (fmt.video) {
+      const spans = V.map(c => { const x = ext[c.id] || NO_EXT; return [Math.floor((c.start - x.l - rs) * FPS + 1e-3), Math.ceil((clipEnd(c) + x.r - rs) * FPS - 1e-3)]; });
+      const edges = [...new Set(V.flatMap(c => [c.start, clipEnd(c)]).map(x => Math.round((x - rs) * FPS)).filter(f => f > 0 && f < total)), total].sort((a, b) => a - b);
+      let from = 0;
+      for (let i = 0; i < edges.length; i++) {
+        const nx = edges[i + 1];
+        if (nx !== undefined && spans.filter(([a, b]) => a < nx && b > from).length <= this.MAX_V) continue;
+        const job = await this.build({ ...opts, stage: 'video', frames: edges[i] - from, rangeStart: rs + from / FPS, rangeEnd: rs + edges[i] / FPS });
+        video.push({ args: job.args }); from = edges[i];
+      }
+    }
+    const fin = await this.build({ ...opts, stage: 'final', rangeStart: rs, rangeEnd: re, files });
+    return window.api.runParts({ id, audio, video, args: fin.args, duration: fin.duration, temp: files.map(f => f.file), output: opts.output });
+  },
+
   async build(opts) {
-    const P = Store.project, fmt = FORMATS[opts.format];
+    const P = Store.project, fmt = FORMATS[opts.format], stage = opts.stage || null, pix = opts.format === 'prores' ? 'yuv422p10le' : 'yuv420p';
     const PW = P.settings.width, PH = P.settings.height;
     let EW = even(PW), EH = even(PH);
     if (opts.height && opts.height !== PH) { EH = even(opts.height); EW = even(PW * opts.height / PH); }
@@ -167,7 +204,11 @@ const Exporter = {
 
     // ---------- video
     let vOut = null;
-    if (fmt.video) {
+    const gif = (src, o) => graph.push(`${src}trim=duration=${n6(outDur)},fps=${Math.min(15, FPS)},scale=${Math.min(EW, 720)}:-2:flags=lanczos,split[g1][g2];[g1]palettegen=stats_mode=diff[pal];[g2][pal]paletteuse=dither=bayer:bayer_scale=4${o}`);
+    if (stage === 'final' && fmt.video) { // the finished pictures arrive through a pipe
+      addIn(['-thread_queue_size', '64', '-f', 'rawvideo', '-pix_fmt', pix, '-video_size', `${EW}x${EH}`, '-framerate', String(FPS), '-color_range', 'tv', '-colorspace', 'bt709', '-i', 'pipe:0']);
+      if (opts.format === 'gif') { vOut = lab('v'); gif('[0:v]', vOut); } else vOut = '0:v';
+    } else if (fmt.video && stage !== 'audio') {
       let base = lab('b');
       graph.push(`color=c=${P.settings.bg.replace('#', '0x')}:s=${EW}x${EH}:r=${FPS}:d=${n6(outDur + 0.05)},${YUV},format=yuv420p${base}`);
       const put = (layer, x, y, a, b) => { const o = lab('b'); graph.push(`${layer}setpts=PTS-STARTPTS+${n6(a - rs)}/TB[s${nl}]`, `${base}[s${nl}]overlay=x='${x}':y='${y}':eof_action=pass:enable='gte(t+0.0001,${n6(a - rs)})*lt(t+0.0001,${n6(b - rs)})'${o}`); nl++; base = o; };
@@ -202,18 +243,20 @@ const Exporter = {
         }
       }
       vOut = lab('v');
-      if (opts.format === 'gif') graph.push(`${base}trim=duration=${n6(outDur)},fps=${Math.min(15, FPS)},scale=${Math.min(EW, 720)}:-2:flags=lanczos,split[g1][g2];[g1]palettegen=stats_mode=diff[pal];[g2][pal]paletteuse=dither=bayer:bayer_scale=4${vOut}`);
-      else graph.push(`${base}trim=duration=${n6(outDur)},setpts=PTS-STARTPTS,format=${opts.format === 'prores' ? 'yuv422p10le' : 'yuv420p'}${vOut}`);
+      if (stage === 'video') graph.push(`${base}trim=duration=${n6(outDur)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1,format=${pix}${vOut}`); // always enough frames for the exact count below
+      else if (opts.format === 'gif') gif(base, vOut);
+      else graph.push(`${base}trim=duration=${n6(outDur)},setpts=PTS-STARTPTS,format=${pix}${vOut}`);
     }
 
     // ---------- audio
     let aOut = null;
-    if (!fmt.noAudio) {
+    if (!fmt.noAudio && stage !== 'video') {
       const parts = [];
       const bal = (p) => { const [l, r] = balance(p); return `pan=stereo|c0=${n6(l)}*c0|c1=${n6(r)}*c1`; };
       graph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${n6(outDur + 0.05)}[asil]`);
-      for (const c of P.clips) {
-        if (c.kind !== 'audio' || c.muted || c.enabled === false) continue;
+      for (const g of opts.files || []) { const i = addIn(['-i', g.file]), o = lab('a'), ms = Math.round(g.at * 48000); graph.push(`[${i}:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo${ms > 0 ? `,adelay=${ms}S:all=1` : ''}${o}`); parts.push(o); }
+      for (const c of stage === 'final' ? [] : P.clips) {
+        if (c.kind !== 'audio' || c.muted || c.enabled === false || (opts.clips && !opts.clips.has(c.id))) continue;
         const tr = Store.getTrack(c.trackId), m = Store.getMedia(c.mediaId);
         if (!Store.audible(tr) || !m || !m.hasAudio) continue;
         const x = ext[c.id] || { l: 0, r: 0 };
@@ -254,9 +297,11 @@ const Exporter = {
     // the graph can be longer than a Windows command line, so it goes through a file
     const args = [];
     for (const i of inputs) args.push(...i);
-    args.push('-filter_complex_script', await tmp('txt', graph.join(';\n')));
+    if (graph.length) args.push('-filter_complex_script', await tmp('txt', graph.join(';\n')));
     if (vOut) args.push('-map', vOut);
     if (aOut) args.push('-map', aOut);
+    if (stage === 'video') { args.push('-frames:v', String(opts.frames), '-f', 'rawvideo', '-pix_fmt', pix, 'pipe:1'); return { args, duration: outDur }; }
+    if (stage === 'audio') { args.push('-c:a', 'pcm_f32le', opts.output); return { args, duration: outDur }; }
 
     const preset = { fast: 'veryfast', balanced: 'medium', best: 'slow' }[opts.speed] || 'medium';
     const crf = { high: 18, medium: 23, low: 28 }[opts.quality] || 23;

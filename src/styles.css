@@ -139,9 +139,10 @@ input, select, textarea { font: 12px var(--font); color: var(--fg); }
 #tracks { position: relative; } .track { position: relative; border-bottom: 1px solid var(--track-line); background: var(--track-bg); } .track.active-track { background: color-mix(in srgb, var(--accent) 5%, var(--track-bg)); }
 .track.locked-track { background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(128,128,128,.22) 6px 8px); } .locked-track .clip { opacity: .65; } .hidden-track .clip, .muted-track .clip { opacity: .5; }
 .track-divider { height: 6px; background: var(--bg); }
-.clip { position: absolute; top: 1px; bottom: 1px; border-radius: 3px; overflow: hidden; color: #fff; background: var(--clip); border: 1px solid rgba(0,0,0,.45); --clip: #4d6fc0; }
+.clip { contain: strict; position: absolute; top: 1px; bottom: 1px; border-radius: 3px; overflow: hidden; color: #fff; background: var(--clip); border: 1px solid rgba(0,0,0,.45); --clip: #4d6fc0; }
 .clip.audio { --clip: #2a8f78; } .clip.image { --clip: #9a6cc4; } .clip.text, .clip.shape { --clip: #c0668f; } .clip.adjust { --clip: #7a58b5; }
 .clip.selected { border-color: #fff; background: color-mix(in srgb, var(--clip) 62%, white); z-index: 3; } .clip.disabled { opacity: .38; } .clip.offline { background: #a32626; } .clip.drop-fx { outline: 2px solid var(--accent); outline-offset: -2px; }
+.clip.tiny > .clip-label, .clip.tiny > .clip-fade, .clip.tiny > .clip-cv, .clip.dot > .clip-handle { display: none !important; }
 .clip-cv { position: absolute; left: 0; top: 0; pointer-events: none; } 
 .clip-label { position: absolute; left: 0; right: 0; top: 0; height: 17px; padding: 0 5px; display: flex; gap: 4px; align-items: center; white-space: nowrap; font-size: 11px; pointer-events: none; z-index: 2; text-shadow: 0 1px 2px rgba(0,0,0,.65); } .fxb { font: italic 700 9px var(--font); padding: 0 2px; background: rgba(0,0,0,.35); border-radius: 2px; } .fxb.on { background: #8e5bd0; } .nm.linked { text-decoration: underline; text-underline-offset: 2px; }
 .clip-handle { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 4; } .clip-handle.l { left: 0; } .clip-handle.r { right: 0; }

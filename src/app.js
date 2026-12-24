@@ -41,8 +41,9 @@ const App = {
     Store.on('selection', () => { Overlay.draw(); Timeline.markSelection(); Panels.renderInfo(); this.updateStatus(); });
     Store.on('history', () => Panels.renderHistory());
     Store.on('dirty', () => this.updateTitle());
-    Store.on('media-status', () => { Panels.renderProject(); Timeline.queueVisuals(); });
-    Store.on('media-thumbs', () => { clearTimeout(this._mt); this._mt = setTimeout(() => Panels.renderProject(), 120); Timeline.queueVisuals(); });
+    const later = () => { clearTimeout(this._mt); this._mt = setTimeout(() => Panels.renderProject(), 60); Timeline.queueVisuals(); }; // many files report at once
+    Store.on('media-status', later);
+    Store.on('media-thumbs', later);
     Inspector.init();
     this.bindUI(); this.setWorkspace(this.settings.workspace, true); this.relabel(); this.applyLayout();
     Store.emit('change', { full: true, seq: true }); this.updateTitle();
@@ -327,7 +328,7 @@ const App = {
   },
   async confirmDiscard() { if (!Store.dirty) return true; const r = await window.api.confirm({ message: t('msg.unsaved'), buttons: [t('msg.save'), t('msg.dontSave'), t('msg.cancel')] }); return r === 0 ? await this.saveProject(false) : r === 1; },
   async requestClose() { if (ExportView.busy) return toast(L('Trwa eksport – najpierw go anuluj', 'Export in progress – cancel it first'), true); if (await this.confirmDiscard()) { await window.api.writeText(this.autosavePath, ''); window.api.closeConfirmed(); } },
-  autosave() { if (this.settings.autosave && Store.dirty && (Store.project.clips.length || Store.project.media.length)) window.api.writeText(this.autosavePath, JSON.stringify({ filePath: Store.filePath, project: JSON.parse(this.serialize()) })); },
+  autosave() { if (this.settings.autosave && Store.dirty && (Store.project.clips.length || Store.project.media.length)) window.api.writeText(this.autosavePath, JSON.stringify({ filePath: Store.filePath, project: { app: 'VideoCut', ...Store.project } })); },
 
   applyTheme() { const d = document.documentElement; d.dataset.theme = this.settings.theme; d.style.setProperty('--accent', this.settings.accent); d.lang = this.settings.lang; if (Timeline.ruler) { Timeline.drawRuler(); Timeline.queueVisuals(); } },
   applyLayout() { const l = this.settings.layout, s = document.documentElement.style; s.setProperty('--src', l.srcW); s.setProperty('--side', l.sideW + 'px'); s.setProperty('--prj', l.prjW + 'px'); s.setProperty('--bot', l.botH * 100 + '%'); Player.fitCanvas(); },

@@ -179,7 +179,14 @@ const Store = {
   on(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
   emit(ev, data) { (this.listeners[ev] || []).forEach(f => f(data)); },
 
-  snapshot() { return JSON.stringify(this.project); },
+  // A snapshot is a list of texts: every clip, media item and parked sequence separately. An unchanged item reuses the text
+  // of the previous snapshot, so 150 undo steps of a long project take little memory.
+  snapshot() {
+    const { clips, media, seqs } = this.project, rest = { ...this.project, clips: 0, media: 0, seqs: 0 }, old = this._texts || new Map(), now = this._texts = new Map();
+    const pack = (list) => list.map(x => { const s = JSON.stringify(x), o = old.get(x.id), v = o === s ? o : s; now.set(x.id, v); return v; });
+    return { rest: JSON.stringify(rest), clips: pack(clips), media: pack(media), seqs: pack(seqs) };
+  },
+  unpack(s) { const l = (a) => JSON.parse('[' + a.join() + ']'); return { ...JSON.parse(s.rest), clips: l(s.clips), media: l(s.media), seqs: l(s.seqs) }; },
   // call BEFORE mutating
   checkpoint(label) {
     this.history.push({ s: this.snapshot(), label: label || this.nextLabel || L('Edycja', 'Edit') });
@@ -189,7 +196,7 @@ const Store = {
     this.emit('history');
   },
   restore(snap) {
-    const s = JSON.parse(snap);
+    const s = this.unpack(snap);
     // keep media objects: runtime caches and proxies belong to them
     s.media = s.media.map(sm => this.project.media.find(m => m.id === sm.id) || sm);
     const seqChanged = s.seqId !== this.project.seqId;
@@ -207,7 +214,14 @@ const Store = {
   setDirty(v) { this.dirty = v; this.emit('dirty'); },
   changed(opts = {}) { cleanTransitions(this.project); this.emit('change', opts); },
 
-  getClip(id) { return this.project.clips.find(c => c.id === id); },
+  // index id -> position; every hit is checked against the list, so code may change the list freely
+  getClip(id) {
+    const l = this.project.clips, ix = this._ix || (this._ix = new Map());
+    let c = l[ix.get(id)]; if (c && c.id === id) return c;
+    const i = l.findIndex(x => x.id === id); if (i < 0) return undefined;
+    ix.clear(); l.forEach((x, j) => ix.set(x.id, j));
+    return l[i];
+  },
   getTrack(id) { return this.project.tracks.find(t => t.id === id); },
   getMedia(id) { return this.project.media.find(m => m.id === id); },
   getTrans(id) { return this.project.transitions.find(x => x.id === id); },
@@ -218,13 +232,22 @@ const Store = {
     for (const x of [...out]) if (x.linkId) for (const o of all) if (o.linkId === x.linkId) out.add(o);
     return [...out];
   },
+  linkedAll(list) { // the same for many clips at once
+    const out = new Set(list), G = new Set(), K = new Set();
+    for (const c of list) if (c.groupId) G.add(c.groupId);
+    if (G.size) for (const o of this.project.clips) if (G.has(o.groupId)) out.add(o);
+    for (const c of out) if (c.linkId) K.add(c.linkId);
+    if (K.size) for (const o of this.project.clips) if (K.has(o.linkId)) out.add(o);
+    return [...out];
+  },
   // clips on locked tracks can never be selected, so no command can edit them
   selectedClips() { return [...this.selection].map(id => this.getClip(id)).filter(c => c && !this.isLocked(c)); },
   select(ids, additive = false, links = true) {
     if (!additive) this.selection.clear();
     this.selTrans = null;
     const all = new Set();
-    for (const id of ids) { const c = this.getClip(id); if (!c) continue; for (const o of (links && this.linkedSel ? this.linked(c) : [c])) if (!this.isLocked(o)) all.add(o.id); }
+    const list = ids.map(id => this.getClip(id)).filter(Boolean);
+    for (const o of links && this.linkedSel ? this.linkedAll(list) : list) if (!this.isLocked(o)) all.add(o.id);
     const off = additive && ids.length === 1 && this.selection.has(ids[0]);
     for (const id of all) off ? this.selection.delete(id) : this.selection.add(id);
     this.emit('selection');

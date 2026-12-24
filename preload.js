@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('api', {
   probe: (p) => ipcRenderer.invoke('media:probe', p),
   peaks: (p) => ipcRenderer.invoke('media:peaks', p),
   runFfmpeg: (job) => ipcRenderer.invoke('ffmpeg:run', job),
+  runParts: (job) => ipcRenderer.invoke('ffmpeg:parts', job),
   cancelFfmpeg: (id) => ipcRenderer.invoke('ffmpeg:cancel', id),
   onProgress: (cb) => ipcRenderer.on('ffmpeg:progress', (e, d) => cb(d)),
   onRequestClose: (cb) => ipcRenderer.on('app:request-close', () => cb()),

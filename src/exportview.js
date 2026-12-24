@@ -69,7 +69,7 @@ const ExportView = {
     const { range, ...keep } = o; App.settings.export = keep; App.saveSettings();
     el.querySelectorAll('input,select,.seg button,#xGo').forEach(x => { x.disabled = true; }); $('#xProg').classList.remove('hidden'); $('#xStat').textContent = t('exp.rendering');
     App.onProgress = (d) => { if (d.id !== id) return; $('#xBar').style.width = d.progress * 100 + '%'; const q = (Date.now() - t0) / 1000; $('#xPct').textContent = (d.progress * 100).toFixed(1) + '%' + (d.progress > 0.02 ? ' · ~' + fmtTime(q / d.progress - q, 30, true) : ''); };
-    let res; try { const job = await Exporter.build({ ...o, output: out, rangeStart: s, rangeEnd: e }); res = await window.api.runFfmpeg({ id, args: job.args, duration: job.duration }); } catch (err) { res = { ok: false, error: String(err && err.stack || err) }; }
+    let res; try { res = await Exporter.export({ ...o, output: out, rangeStart: s, rangeEnd: e }, id); } catch (err) { res = { ok: false, error: String(err && err.stack || err) }; }
     App.onProgress = null; this.busy = null;
     el.querySelectorAll('input,select,.seg button,#xGo').forEach(x => { x.disabled = false; });
     if (res.ok) {

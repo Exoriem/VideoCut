@@ -2,6 +2,8 @@
 const setG = (param, v, ac) => param.setTargetAtTime(v, ac.currentTime, 0.015);
 const balance = (p) => [p > 0 ? 1 - p : 1, p < 0 ? 1 + p : 1];
 
+const NO_EXT = { l: 0, r: 0 };
+
 const Player = {
   time: 0,
   playing: false,
@@ -126,21 +128,34 @@ const Player = {
     if (!m || m.type === 'image') return null;
     const st = MediaLib.cache[m.id];
     if (!st || st.status !== 'ready') return null;
-    const src = MediaLib.url(m);
-    if (rec && rec.src === src) return rec;
+    const file = m.proxy || m.path;
+    if (rec && rec.file === file) { rec.used = this.time; return rec; }
     if (rec) this.dropEl(clip.id);
+    this.trimEls();
+    const load = App.info.mediaBases.map(() => 0); for (const id in this.els) load[this.els[id].slot]++;
+    const slot = load.indexOf(Math.min(...load)), src = MediaLib.url(m, slot);
     const el = document.createElement(clip.kind === 'audio' ? 'audio' : 'video');
     el.crossOrigin = 'anonymous';
     el.preload = 'auto';
     el.playsInline = true;
     if (clip.kind === 'video') el.muted = true; // its sound is the linked audio clip
     el.src = src;
-    rec = { el, src };
-    el.addEventListener('loadeddata', () => { if (!this.playing) this.render(); });
-    el.addEventListener('seeked', () => { if (!this.playing) this.render(); });
+    rec = { el, file, slot, used: this.time, fresh: true };
+    // the playhead may have moved on while this element was busy: catch up, then draw
+    const ready = () => { rec.fresh = true; if (!this.playing) { this.sync(false); this.render(); } };
+    el.addEventListener('loadeddata', ready);
+    el.addEventListener('seeked', ready);
+    if (clip.kind === 'video') { const next = () => { rec.fresh = true; el.requestVideoFrameCallback(next); }; el.requestVideoFrameCallback(next); }
     this.els[clip.id] = rec;
     this.connectAudio(rec, clip);
     return rec;
+  },
+  // clips far from the playhead give their decoder and buffers back
+  MAX_ELS: 24,
+  trimEls() {
+    const ids = Object.keys(this.els); if (ids.length < this.MAX_ELS) return;
+    const far = ids.map(id => { const c = Store.getClip(id); return { id, d: c ? Math.max(c.start - this.time, this.time - clipEnd(c)) : Infinity }; }).filter(x => x.d > 3).sort((a, b) => b.d - a.d);
+    for (const x of far.slice(0, ids.length - this.MAX_ELS + 6)) this.dropEl(x.id);
   },
   dropEl(id) {
     const rec = this.els[id];
@@ -166,6 +181,7 @@ const Player = {
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
       try { cv.getContext('2d').drawImage(el, 0, 0, w, h); rec.frameOk = true; } catch {}
     }
+    rec.target = t;
     el.currentTime = t;
   },
 
@@ -219,7 +235,7 @@ const Player = {
       else if (this.time >= dur) { this.time = dur; this.pause(); }
       if (this.time < 0) { this.time = 0; this.pause(); }
       this.sync(this.playing);
-      this.render();
+      if (this.playing && this.needsFrame()) this.render();
       Timeline.updatePlayhead(true);
       App.updateTime();
     }
@@ -228,17 +244,25 @@ const Player = {
     requestAnimationFrame(t2 => this.tick(t2));
   },
 
+  // on fast screens draw only when the sequence reaches a new frame or a video delivers one
+  needsFrame() {
+    const f = Math.floor(this.time * Store.project.settings.fps + 1e-6); let on = f !== this._f; this._f = f;
+    for (const id in this.els) { const r = this.els[id]; if (r.fresh) { r.fresh = false; if (!r.el.paused) on = true; } }
+    return on;
+  },
+
   // keep media elements in sync with the timeline
   sync(playing) {
     const t = this.time, ext = extMap();
     this.syncBuses();
+    const pre = !playing && Timeline.drag && Timeline.drag.type === 'scrub' ? 0 : 1.5; // while scrubbing only the visible clips are decoded
     for (const clip of Store.project.clips) {
       if (isStill(clip)) continue;
+      const x = ext[clip.id] || NO_EXT;
+      const s = clip.start - x.l, end = clipEnd(clip) + x.r;
+      if (t < s - pre || t >= end + 0.2) { const r = this.els[clip.id]; if (r && !r.el.paused) r.el.pause(); continue; }
       const m = Store.getMedia(clip.mediaId);
       if (!m || m.type === 'image') continue;
-      const x = ext[clip.id] || { l: 0, r: 0 };
-      const s = clip.start - x.l, end = clipEnd(clip) + x.r;
-      if (t < s - 1.5 || t >= end + 0.2) { const r = this.els[clip.id]; if (r && !r.el.paused) r.el.pause(); continue; }
       const rec = this.elFor(clip);
       if (!rec) continue;
       const el = rec.el;
@@ -257,7 +281,7 @@ const Player = {
         // pre-roll: park at clip start
         if (!el.paused) el.pause();
         const want = clamp(this.srcTime(clip, s), 0, m.duration);
-        if (t < s && Math.abs(el.currentTime - want) > 0.05 && !el.seeking) this.seekEl(rec, want);
+        if (t < s && Math.abs(el.currentTime - want) > 0.05 && !el.seeking && rec.target !== want) this.seekEl(rec, want);
         continue;
       }
       const raw = this.srcTime(clip, t), want = clamp(raw, 0, Math.max(0, m.duration - 0.03));
@@ -265,11 +289,13 @@ const Player = {
         const rate = clamp(clip.speed, 0.0625, 16);
         if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate;
         el.preservesPitch = clip.preservePitch !== false;
+        rec.target = null;
         if (el.paused) { if (Math.abs(el.currentTime - want) > 0.06) this.seekEl(rec, want); el.play().catch(() => {}); }
         else if (Math.abs(el.currentTime - want) > 0.25 && !el.seeking) this.seekEl(rec, want);
       } else {
         if (!el.paused) el.pause();
-        if (!el.seeking && Math.abs(el.currentTime - want) > (playing ? 0.04 : 0.008)) this.seekEl(rec, want + (playing ? 0 : 0.001));
+        const to = want + (playing ? 0 : 0.001); // asked for once: a file shorter than declared would otherwise be sought forever
+        if (!el.seeking && Math.abs(el.currentTime - want) > (playing ? 0.04 : 0.008) && rec.target !== to) this.seekEl(rec, to);
       }
     }
   },

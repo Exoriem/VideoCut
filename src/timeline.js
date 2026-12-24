@@ -19,13 +19,13 @@ const Timeline = {
     const $ = (id) => document.getElementById(id);
     this.scrollEl = $('tlScroll'); this.contentEl = $('tlContent'); this.tracksEl = $('tracks'); this.headersEl = $('trackHeaders'); this.ruler = $('ruler');
     this.playheadEl = $('playhead'); this.snapLine = $('snapLine'); this.markersEl = $('markers'); this.selBox = $('selBox'); this.ioBand = $('ioBand'); this.tip = $('tlTip'); this.ghost = $('dropGhost');
-    this.scrollEl.addEventListener('scroll', () => { this.headersEl.style.transform = `translateY(${-this.scrollEl.scrollTop}px)`; this.drawRuler(); this.queueVisuals(); });
+    this.scrollEl.addEventListener('scroll', () => { this.headersEl.style.transform = `translateY(${-this.scrollEl.scrollTop}px)`; this.readView(); this.drawRuler(); this.queueVisuals(); });
     this.scrollEl.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.altKey) { e.preventDefault(); this.zoomAt(e.deltaY < 0 ? 1.18 : 1 / 1.18, e.clientX); }
       else if (!e.shiftKey && Math.abs(e.deltaX) < 1 && this.contentEl.scrollHeight <= this.scrollEl.clientHeight + 2) { e.preventDefault(); this.scrollEl.scrollLeft += e.deltaY; }
     }, { passive: false });
     document.getElementById('tlHeaders').addEventListener('wheel', (e) => { this.scrollEl.scrollTop += e.deltaY; });
-    new ResizeObserver(() => { this.updateWidth(); this.drawRuler(); this.queueVisuals(); }).observe(this.scrollEl);
+    new ResizeObserver(() => { this.updateWidth(); this.readView(); this.drawRuler(); this.updatePlayhead(false); this.queueVisuals(); }).observe(this.scrollEl);
     this.ruler.addEventListener('mousedown', (e) => this.startScrub(e));
     this.ruler.addEventListener('contextmenu', (e) => { e.preventDefault(); App.showCtx(e.clientX, e.clientY, Menus.ctx(['markIn', 'markOut', 'clearInOut', '-', 'marker', 'nextMarker', 'prevMarker', 'clearMarkers'])); });
     document.querySelector('.ph-head').addEventListener('mousedown', (e) => { e.stopPropagation(); this.startScrub(e); });
@@ -50,22 +50,25 @@ const Timeline = {
   zoomAt(f, clientX) {
     const r = this.scrollEl.getBoundingClientRect(), mx = clientX === undefined ? clamp(Player.time * this.pps - this.scrollEl.scrollLeft, 0, r.width) : clientX - r.left;
     const at = (mx + this.scrollEl.scrollLeft) / this.pps;
-    this.setZoom(this.pps * f);
-    this.scrollEl.scrollLeft = at * this.pps - mx;
+    this.zooming = true; clearTimeout(this._zt); this._zt = setTimeout(() => { this.zooming = false; this.queueVisuals(); }, 90);
+    this.setZoom(this.pps * f, (pps) => at * pps - mx);
   },
-  setZoom(pps) {
+  setZoom(pps, scroll) { // scroll: new scroll position for the new scale
     this.pps = clamp(pps, 0.5, 3000);
     const s = document.getElementById('zoomSlider');
     s.value = Math.log(this.pps / 0.5) / Math.log(6000) * 100;
     App.updateRange(s);
-    this.render();
+    this.updateWidth();
+    if (scroll) this.scrollEl.scrollLeft = scroll(this.pps);
+    this.readView(); this.drawRuler(); this.updatePlayhead(true, false);
+    this.syncClips(); this.renderTrans(); this.renderGap(); this.renderMarkers(); this.queueVisuals();
   },
   zoomFromSlider(v) { this.zoomAt(0.5 * Math.pow(6000, v / 100) / this.pps); },
   zoomFit() {
-    if (this._fit && this._fit.pps !== this.pps && Math.abs(this.pps - this._fit.fit) < 0.01) { const f = this._fit; this._fit = null; this.setZoom(f.pps); this.scrollEl.scrollLeft = f.sl; return; } // "\" again returns to the previous zoom
+    if (this._fit && this._fit.pps !== this.pps && Math.abs(this.pps - this._fit.fit) < 0.01) { const f = this._fit; this._fit = null; this.setZoom(f.pps, () => f.sl); return; } // "\" again returns to the previous zoom
     const fit = clamp((this.scrollEl.clientWidth - 40) / (Store.duration() || 30), 0.5, 3000);
     this._fit = { pps: this.pps, sl: this.scrollEl.scrollLeft, fit };
-    this.setZoom(fit); this.scrollEl.scrollLeft = 0;
+    this.setZoom(fit, () => 0);
   },
   updateWidth() {
     const d = Store.duration(), W = this.scrollEl.clientWidth;
@@ -75,29 +78,51 @@ const Timeline = {
   trackH(tr) { return tr.h || TRACK_H[tr.type]; },
 
   // ---------- rendering
+  // Elements are kept and updated in place. Clips and transitions exist in the page only near the visible part,
+  // so the cost depends on what is on screen and not on the length of the project.
   render() {
     if (!this.tracksEl) return;
-    const P = Store.project;
+    const P = Store.project, V = [], H = [], rows = new Map(), heads = new Map();
     this.updateWidth();
-    this.headersEl.innerHTML = ''; this.tracksEl.innerHTML = ''; this.clipEls = {};
     let prev = null;
     for (const tr of P.tracks) {
-      if (prev === 'video' && tr.type === 'audio') for (const p of [this.headersEl, this.tracksEl]) { const d = document.createElement('div'); d.className = 'track-divider'; p.appendChild(d); }
+      if (prev === 'video' && tr.type === 'audio') { H.push(this._divH || (this._divH = this.divider())); V.push(this._divV || (this._divV = this.divider())); }
       prev = tr.type;
-      this.headersEl.appendChild(this.header(tr));
-      const row = document.createElement('div');
-      row.className = 'track ' + tr.type + (tr.hidden ? ' hidden-track' : '') + (Store.audible(tr) || tr.type === 'video' ? '' : ' muted-track') + (tr.locked ? ' locked-track' : '');
+      const key = this.headKey(tr), h = this.heads.get(tr.id);
+      const head = h && h.key === key ? h.el : this.header(tr); heads.set(tr.id, { key, el: head }); H.push(head);
+      const row = this.rows.get(tr.id) || document.createElement('div');
+      const cls = 'track ' + tr.type + (tr.hidden ? ' hidden-track' : '') + (Store.audible(tr) || tr.type === 'video' ? '' : ' muted-track') + (tr.locked ? ' locked-track' : '');
+      if (row.className !== cls) row.className = cls;
       row.style.height = this.trackH(tr) + 'px'; row.dataset.id = tr.id; row.dataset.type = tr.type;
-      this.tracksEl.appendChild(row);
+      rows.set(tr.id, row); V.push(row);
     }
-    for (const c of P.clips) this.renderClip(c);
-    this.renderTrans();
-    if (this.gap) this.renderGap();
+    this.rows = rows; this.heads = heads;
+    this.arrange(this.headersEl, H); this.arrange(this.tracksEl, V);
+    this.readView();
+    this.syncClips(); this.renderTrans(); this.renderGap();
+    this.tracksEl.querySelectorAll('.tl-empty').forEach(x => x.remove());
     if (!P.clips.length) { const e = document.createElement('div'); e.className = 'tl-empty'; e.textContent = t('tl.empty'); const v = Edit.ofType('video')[0]; this.row(v.id)?.appendChild(e); }
     this.tracksEl.dataset.tool = this.tool;
     this.markActiveTrack(); this.renderMarkers(); this.drawRuler(); this.updatePlayhead(); this.queueVisuals();
   },
-  row(id) { return this.tracksEl.querySelector(`.track[data-id="${id}"]`); },
+  rows: new Map(), heads: new Map(), transEls: new Map(),
+  divider() { const d = document.createElement('div'); d.className = 'track-divider'; return d; },
+  arrange(parent, list) { // make list the children of parent, touching only what differs
+    list.forEach((el, i) => { if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null); });
+    while (parent.children.length > list.length) parent.lastChild.remove();
+  },
+  // everything a track header shows
+  headKey(tr) { const src = window.Panels && Monitor.media; return JSON.stringify([LANG, tr.name, tr.label, tr.type, this.trackH(tr), tr.locked, tr.target, tr.sync !== false, tr.hidden, tr.muted, tr.solo, Recorder.trackId === tr.id, src && [src.type, src.hasAudio], Store.patch, src && Edit.patched(tr.type) === tr]); },
+  // timeline seconds for which clips exist in the page
+  span(margin = 600) { return [(this.sl - margin) / this.pps, (this.sl + this.vw + margin) / this.pps]; },
+  sl: 0, vw: 0, // scroll position and width, read once per update: reading them between changes would force a page layout each time
+  readView() { this.sl = this.scrollEl.scrollLeft; this.vw = this.scrollEl.clientWidth; },
+  syncClips() {
+    const [a, b] = this.span(), seen = new Set();
+    for (const c of Store.project.clips) if (c.start < b && clipEnd(c) > a) { seen.add(c.id); this.renderClip(c); }
+    for (const id in this.clipEls) if (!seen.has(id)) { this.clipEls[id].remove(); delete this.clipEls[id]; }
+  },
+  row(id) { return this.rows.get(id) || null; },
   header(tr) {
     const V = tr.type === 'video', h = this.trackH(tr), head = document.createElement('div');
     const p = Store.patch[V ? 'v' : 'a'], src = window.Panels && Monitor.media, has = src && (V ? src.type !== 'audio' : src.hasAudio), on = has && p !== false && Edit.patched(tr.type) === tr;
@@ -124,39 +149,54 @@ const Timeline = {
   },
   renderClip(c) {
     const row = this.row(c.trackId); if (!row) return;
-    const el = document.createElement('div'), lb = LABELS[c.label];
-    el.className = `clip ${c.kind}` + (Store.selection.has(c.id) ? ' selected' : '') + (c.enabled === false ? ' disabled' : '');
-    if (lb) el.style.setProperty('--clip', lb[0]);
-    el.dataset.id = c.id;
-    this.positionClip(el, c);
-    const m = Store.getMedia(c.mediaId), bad = [], fxOn = c.effects.length || Object.values(c.kf).some(k => k.length);
-    if (c.speed !== 1 || c.reverse) bad.push(`[${c.reverse ? '-' : ''}${Math.round(c.speed * 10000) / 100}%]`);
-    if (c.muted) bad.push('🔇');
-    if (m && m.type !== 'image' && MediaLib.cache[m.id]?.status === 'missing') el.classList.add('offline');
+    let el = this.clipEls[c.id];
+    const lb = LABELS[c.label], m = Store.getMedia(c.mediaId), fxOn = c.effects.length > 0 || Object.values(c.kf).some(k => k.length);
+    const off = m && m.type !== 'image' && MediaLib.cache[m.id]?.status === 'missing';
     const label = c.kind === 'text' ? (c.text.content || '').split('\n')[0] || c.name : c.name;
-    el.title = label;
-    el.innerHTML = `<canvas class="clip-cv"></canvas><div class="clip-label"><span class="fxb ${fxOn ? 'on' : ''}">fx</span><span class="nm ${c.linkId ? 'linked' : ''}">${escapeHtml(label)}</span><span>${bad.join(' ')}</span></div><div class="clip-fade in"></div><div class="clip-fade out"></div><div class="clip-handle l"></div><div class="clip-handle r"></div>`;
-    this.updateFades(el, c);
-    row.appendChild(el);
-    this.clipEls[c.id] = el;
+    const info = (c.speed !== 1 || c.reverse ? `[${c.reverse ? '-' : ''}${Math.round(c.speed * 10000) / 100}%] ` : '') + (c.muted ? '🔇' : '');
+    if (!el) {
+      el = this.clipEls[c.id] = document.createElement('div'); el.dataset.id = c.id;
+      el.innerHTML = '<canvas class="clip-cv"></canvas><div class="clip-label"><span class="fxb">fx</span><span class="nm"></span><span></span></div><div class="clip-fade in"></div><div class="clip-fade out"></div><div class="clip-handle l"></div><div class="clip-handle r"></div>';
+      const [cv, lab, fi, fo] = el.children; el._p = { cv, fx: lab.children[0], nm: lab.children[1], info: lab.children[2], fi, fo };
+    }
+    const p = el._p, key = [c.kind, c.label, c.enabled, off, fxOn, !!c.linkId, info, label].join('\n');
+    if (el._key !== key) {
+      el._key = key;
+      el._z = 0; el._w = null;
+      el.className = `clip ${c.kind}` + (c.enabled === false ? ' disabled' : '') + (off ? ' offline' : '');
+      if (lb) el.style.setProperty('--clip', lb[0]); else el.style.removeProperty('--clip');
+      p.fx.classList.toggle('on', fxOn); p.nm.classList.toggle('linked', !!c.linkId); p.nm.textContent = el.title = label; p.info.textContent = info;
+    }
+    el.classList.toggle('selected', Store.selection.has(c.id));
+    this.positionClip(el, c); this.updateFades(el, c);
+    if (el.parentElement !== row) row.appendChild(el);
   },
-  positionClip(el, c) { el.style.left = c.start * this.pps + 'px'; el.style.width = Math.max(2, clipDur(c) * this.pps) + 'px'; },
+  positionClip(el, c) {
+    const l = c.start * this.pps, w = Math.max(2, clipDur(c) * this.pps);
+    if (el._l !== l) el.style.left = (el._l = l) + 'px';
+    if (el._w !== w) { // too narrow for any content: nothing inside is laid out
+      const z = w < 5 ? 2 : w < 16 ? 1 : 0; if (el._z !== z) { el._z = z; el.classList.toggle('tiny', z > 0); el.classList.toggle('dot', z > 1); }
+      el.style.width = (el._w = w) + 'px';
+    }
+  },
   updateFades(el, c) {
-    const a = c.kind === 'audio';
-    el.querySelector('.clip-fade.in').style.width = (a ? c.audioFadeIn : c.fadeIn) * this.pps + 'px';
-    el.querySelector('.clip-fade.out').style.width = (a ? c.audioFadeOut : c.fadeOut) * this.pps + 'px';
+    const a = c.kind === 'audio', i = (a ? c.audioFadeIn : c.fadeIn) * this.pps, o = (a ? c.audioFadeOut : c.fadeOut) * this.pps, p = el._p;
+    if (el._fi !== i) p.fi.style.width = (el._fi = i) + 'px';
+    if (el._fo !== o) p.fo.style.width = (el._fo = o) + 'px';
   },
   renderTrans() {
-    this.tracksEl.querySelectorAll('.trans').forEach(x => x.remove());
+    const [a, b] = this.span(), seen = new Set();
     for (const tx of Store.project.transitions) {
-      const w = transWindow(tx), row = this.row(tx.trackId); if (!w || !row) continue;
-      const el = document.createElement('div');
-      el.className = 'trans' + (Store.selTrans === tx.id ? ' selected' : ''); el.dataset.id = tx.id;
+      const w = transWindow(tx), row = this.row(tx.trackId); if (!w || !row || w.s > b || w.e < a) continue;
+      seen.add(tx.id);
+      let el = this.transEls.get(tx.id); const key = LANG + tx.type + tx.dur;
+      if (!el) { el = document.createElement('div'); el.className = 'trans'; el.dataset.id = tx.id; this.transEls.set(tx.id, el); }
+      if (el._key !== key) { el._key = key; el.title = transName(tx.type) + ' · ' + fmtTC(tx.dur); el.innerHTML = `<span>${transName(tx.type)}</span><i class="l"></i><i class="r"></i>`; }
+      el.classList.toggle('selected', Store.selTrans === tx.id);
       el.style.left = w.s * this.pps + 'px'; el.style.width = Math.max(4, (w.e - w.s) * this.pps) + 'px';
-      el.title = transName(tx.type) + ' · ' + fmtTC(tx.dur);
-      el.innerHTML = `<span>${transName(tx.type)}</span><i class="l"></i><i class="r"></i>`;
-      row.appendChild(el);
+      if (el.parentElement !== row) row.appendChild(el);
     }
+    for (const [id, el] of this.transEls) if (!seen.has(id)) { el.remove(); this.transEls.delete(id); }
   },
   renderGap() {
     this.tracksEl.querySelectorAll('.gap').forEach(x => x.remove());
@@ -164,38 +204,41 @@ const Timeline = {
     const el = document.createElement('div'); el.className = 'gap'; el.style.left = g.s * this.pps + 'px'; el.style.width = (g.e - g.s) * this.pps + 'px'; row.appendChild(el);
   },
   setGap(g) { this.gap = g; this.renderGap(); },
-  refresh() { // light update while dragging
-    for (const c of Store.project.clips) {
-      const el = this.clipEls[c.id]; if (!el) { this.renderClip(c); continue; }
-      this.positionClip(el, c); this.updateFades(el, c);
-      if (el.parentElement.dataset.id !== c.trackId) this.row(c.trackId)?.appendChild(el);
-    }
-    this.renderTrans(); this.queueVisuals();
-  },
+  refresh() { this.readView(); this.syncClips(); this.renderTrans(); this.queueVisuals(); }, // light update while dragging
   markSelection() {
     for (const id in this.clipEls) this.clipEls[id].classList.toggle('selected', Store.selection.has(id));
     this.tracksEl.querySelectorAll('.trans').forEach(x => x.classList.toggle('selected', x.dataset.id === Store.selTrans));
   },
 
   queueVisuals() { if (!this._vq) this._vq = requestAnimationFrame(() => { this._vq = null; this.drawVisuals(); }); },
-  // thumbnails, waveform and rubber band for the visible part of each clip only
+  // thumbnails, waveform and rubber band for the visible part of each clip; drawn again only when something in them changed
   drawVisuals() {
-    const sl = this.scrollEl.scrollLeft, vw = this.scrollEl.clientWidth;
+    this.readView(); this.syncClips(); this.renderTrans();
+    const sl = this.sl, vw = this.vw, S = App.settings, hs = {}, B = 256; // drawn in steps of B pixels
+    for (const tr of Store.project.tracks) hs[tr.id] = Math.max(1, this.trackH(tr) - 5);
     for (const c of Store.project.clips) {
       const el = this.clipEls[c.id]; if (!el) continue;
-      const cv = el.querySelector('.clip-cv'), x0 = c.start * this.pps, w = clipDur(c) * this.pps;
-      const a = Math.max(x0, sl - 50), b = Math.min(x0 + w, sl + vw + 50);
-      if (b <= a) { cv.style.display = 'none'; continue; }
-      const H = el.clientHeight || 46, cw = Math.ceil(b - a), off = a - x0;
-      Object.assign(cv.style, { display: 'block', left: off + 'px', width: cw + 'px', height: H + 'px' });
-      cv.width = cw; cv.height = H;
-      const ctx = cv.getContext('2d'), m = Store.getMedia(c.mediaId), mc = m && MediaLib.cache[m.id], top = H > 28 ? 15 : 0;
+      const cv = el._p.cv, x0 = c.start * this.pps, w = clipDur(c) * this.pps;
+      const a = Math.max(0, Math.floor((sl - x0) / B) * B), b = Math.min(w, Math.ceil((sl + vw - x0) / B) * B);
+      if (b <= a || w < 16) { if (el._vis) { el._vis = null; cv.style.display = 'none'; } continue; }
+      const H = hs[c.trackId] || 45, cw = Math.ceil(b - a), off = a;
+      const m = Store.getMedia(c.mediaId), mc = m && MediaLib.cache[m.id], top = H > 28 ? 15 : 0, band = this.hasBand(c, H), path = this.bandPath(c);
+      const th0 = mc && mc.thumbs[0], showTh = th0 && (c.kind === 'video' || c.kind === 'image') && S.thumbs !== false && H > 28, showPk = mc && mc.peaks && c.kind === 'audio' && S.waveforms !== false;
+      const key = [off, cw, H, this.pps, c.in, c.out, c.speed, c.reverse, c.muted, c.gain, band && (hasKf(c, path) ? JSON.stringify(c.kf[path]) : getProp(c, path))].join();
+      const v = el._vis;
+      if (v && this.zooming) { const k = this.pps / v.pps; cv.style.left = v.off * k + 'px'; cv.style.width = v.cw * k + 'px'; continue; } // stretched while zooming, drawn sharp right after
+      if (v && v.key === key && cv.style.width === cw + 'px' && v.th === (showTh && mc.thumbs) && v.pk === (showPk && mc.peaks)) continue;
+      el._vis = { key, pps: this.pps, off, cw, th: showTh && mc.thumbs, pk: showPk && mc.peaks };
+      cv.style.cssText = `display:block;left:${off}px;width:${cw}px;height:${H}px`;
+      if (cv.width !== cw) cv.width = cw; if (cv.height !== H) cv.height = H;
+      const ctx = el._ctx || (el._ctx = cv.getContext('2d', { willReadFrequently: true })); // many small canvases are cheaper without the GPU
+      ctx.clearRect(0, 0, cw, H);
       const at = (px) => Player.srcTime(c, c.start + px / this.pps);
-      if (mc && (c.kind === 'video' || c.kind === 'image') && mc.thumbs.length && App.settings.thumbs !== false && H > 28) {
-        const th = mc.thumbs[0], hh = H - top, tw = Math.max(20, Math.round(hh * th.width / th.height));
-        for (let px = Math.floor(off / tw) * tw; px < off + cw; px += tw) { const img = c.kind === 'image' ? th : MediaLib.thumbAt(m, at(px + tw / 2)); if (img) ctx.drawImage(img, px - off, top, tw, hh); }
+      if (showTh) {
+        const hh = H - top, tw = Math.max(20, Math.round(hh * th0.width / th0.height));
+        for (let px = Math.floor(off / tw) * tw; px < off + cw; px += tw) { const img = c.kind === 'image' ? th0 : MediaLib.thumbAt(m, at(px + tw / 2)); if (img) ctx.drawImage(img, px - off, top, tw, hh); }
       }
-      if (mc && mc.peaks && c.kind === 'audio' && App.settings.waveforms !== false) {
+      if (showPk) {
         const hh = H - top - 2, pk = mc.peaks, g = c.muted ? 0.15 : Math.pow(10, (c.gain || 0) / 20);
         ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(0, top, cw, H); ctx.fillStyle = 'rgba(226,255,243,.85)';
         for (let x = 0; x < cw; x++) {
@@ -204,8 +247,8 @@ const Timeline = {
           const y = Math.max(1, Math.min(1, mx * g) * hh); ctx.fillRect(x, H - 1 - y, 1, y);
         }
       }
-      if (this.hasBand(c, H)) {
-        const path = this.bandPath(c), Y = (v) => this.bandY(c, v, H);
+      if (band) {
+        const Y = (y) => this.bandY(c, y, H);
         ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 1; ctx.beginPath();
         if (hasKf(c, path)) { for (let x = 0; x <= cw; x += 2) { const y = Y(valAt(c, path, (off + x) / this.pps)); x ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } }
         else { const y = Math.round(Y(getProp(c, path))) + 0.5; ctx.moveTo(0, y); ctx.lineTo(cw, y); }
@@ -228,7 +271,8 @@ const Timeline = {
   },
 
   drawRuler() {
-    const cv = this.ruler, ctx = cv.getContext('2d'), W = cv.width = this.scrollEl.clientWidth, H = cv.height = RULER_H, sl = this.scrollEl.scrollLeft;
+    const cv = this.ruler, ctx = cv.getContext('2d'), W = this.vw, H = RULER_H, sl = this.sl;
+    if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
     const cs = getComputedStyle(document.documentElement), col = (n) => cs.getPropertyValue(n), fps = Store.project.settings.fps;
     ctx.fillStyle = col('--bg-2'); ctx.fillRect(0, 0, W, H);
     const steps = [...[1, 2, 5, 10].map(f => f / fps), 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600];
@@ -262,11 +306,11 @@ const Timeline = {
       this.markersEl.appendChild(d);
     }
   },
-  updatePlayhead(follow = false) {
+  updatePlayhead(follow = false, page = follow) {
     const x = Player.time * this.pps;
-    this.playheadEl.style.left = x + 'px';
-    this.playheadEl.style.height = Math.max(this.tracksEl.offsetHeight + RULER_H, this.scrollEl.clientHeight) + 'px';
-    if (follow) { // page scroll, like Premiere's default
+    this.playheadEl.style.transform = `translateX(${x}px)`; // moves without a new page layout
+    if (!follow) this.playheadEl.style.height = Math.max(this.tracksEl.offsetHeight + RULER_H, this.scrollEl.clientHeight) + 'px';
+    if (page) { // page scroll, like Premiere's default
       const sl = this.scrollEl.scrollLeft, w = this.scrollEl.clientWidth;
       if (x > sl + w - 4) this.scrollEl.scrollLeft = x - 10; else if (x < sl) this.scrollEl.scrollLeft = Math.max(0, x - w + 40);
     }
@@ -445,12 +489,10 @@ const Timeline = {
         if (!d.moved) this.setGap(null); d.moved = true;
         const l = Math.min(x, d.x0), tp = Math.min(y, d.y0), w = Math.abs(x - d.x0), h = Math.abs(y - d.y0);
         Object.assign(this.selBox.style, { display: 'block', left: l + 'px', top: tp + 'px', width: w + 'px', height: h + 'px' });
-        const ids = new Set(d.base);
-        for (const c of Store.project.clips) {
-          const el = this.clipEls[c.id]; if (!el || Store.isLocked(c)) continue;
-          const q = el.getBoundingClientRect(), cl = q.left - R.left, ct = q.top - R.top;
-          if (cl < l + w && cl + q.width > l && ct < tp + h && ct + q.height > tp) for (const o of Store.linkedSel && !e.altKey ? Store.linked(c) : [c]) if (!Store.isLocked(o)) ids.add(o.id);
-        }
+        const ids = new Set(d.base), hitT = new Set();
+        for (const tr of Store.project.tracks) { const q = this.row(tr.id).getBoundingClientRect(), y0 = q.top - R.top; if (!tr.locked && y0 < tp + h && y0 + q.height > tp) hitT.add(tr.id); }
+        const hit = Store.project.clips.filter(c => hitT.has(c.trackId) && c.start * this.pps < l + w && clipEnd(c) * this.pps > l);
+        for (const o of Store.linkedSel && !e.altKey ? Store.linkedAll(hit) : hit) if (!Store.isLocked(o)) ids.add(o.id);
         Store.selection = ids; this.markSelection(); return;
       }
     }
@@ -540,7 +582,8 @@ const Timeline = {
     const d = this.drag; if (!d) return;
     this.drag = null; this.showSnap(null); this.showTip(e, null); document.body.classList.remove('ins-cursor');
     if (d.type === 'marquee') { this.selBox.style.display = 'none'; if (d.moved) Store.emit('selection'); return; }
-    if (d.type === 'scrub' || d.type === 'hand') return;
+    if (d.type === 'scrub') return Player.sync(false); // now prepare the neighbouring clips
+    if (d.type === 'hand') return;
     if (d.type === 'height') return Store.setDirty(true);
     if (!d.started) { if (d.toggle) Store.select([d.id], true); return; }
     if (d.type === 'marker') Store.project.markers.sort((a, b) => a.t - b.t);

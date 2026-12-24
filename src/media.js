@@ -3,19 +3,25 @@ const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 const THUMB_COUNT = 40;
 const SYNTH = { matte: 'shape', adjust: 'adjust' }; // project items without a file -> clip kind
 
+// runs at most n tasks at once, so a big project does not start hundreds of decoders and FFmpeg processes together
+const limiter = (n) => { let on = 0; const q = [], next = () => { if (on >= n || !q.length) return; on++; const [fn, ok, no] = q.shift(); Promise.resolve().then(fn).then(ok, no).finally(() => { on--; next(); }); }; return (fn) => new Promise((ok, no) => { q.push([fn, ok, no]); next(); }); };
+const LIMIT = { probe: limiter(4), test: limiter(6), proxy: limiter(1), peaks: limiter(2), thumbs: limiter(2) };
+
 const MediaLib = {
   cache: {}, // mediaId -> { status, thumbs: [canvas], poster, peaks, img }
 
-  url(m) { return App.info.mediaBase + encodeURIComponent(m.proxy || m.path); },
+  // slot: which of the local media ports to use (connections per port are limited)
+  url(m, slot = this._slot = (this._slot || 0) + 1) { const b = App.info.mediaBases; return b[slot % b.length] + encodeURIComponent(m.proxy || m.path); },
   c(id) { return this.cache[id] || (this.cache[id] = { status: 'loading', thumbs: [], peaks: null, poster: null, img: null }); },
 
   async importFiles(paths) {
     const added = []; Store.nextLabel = L('Import', 'Import');
+    const probed = new Map(); for (const p of paths) if (p && !Store.project.media.some(m => m.path.toLowerCase() === p.toLowerCase())) probed.set(p, LIMIT.probe(() => this.probeFile(p)));
     for (const p of paths) {
       if (!p) continue;
       const existing = Store.project.media.find(m => m.path.toLowerCase() === p.toLowerCase());
       if (existing) { added.push(existing); continue; }
-      const m = await this.probeFile(p);
+      const m = await (probed.get(p) || this.probeFile(p));
       if (!m) { toast(t('msg.unsupported', { f: p.split(/[\\/]/).pop() }), true); continue; }
       Store.checkpoint();
       m.bin = window.Panels ? Panels.bin : null;
@@ -76,11 +82,11 @@ const MediaLib = {
       return;
     }
 
-    let ok = await this.testPlayable(m);
+    let ok = await LIMIT.test(() => this.testPlayable(m));
     if (!ok && !m.proxy) {
       c.status = 'proxy';
       Store.emit('media-status', m.id);
-      const proxy = await this.makeProxy(m);
+      const proxy = await LIMIT.proxy(() => this.makeProxy(m));
       if (proxy) { m.proxy = proxy; ok = await this.testPlayable(m); }
     }
     if (!ok) { c.status = 'error'; Store.emit('media-status', m.id); return; }
@@ -89,9 +95,9 @@ const MediaLib = {
     Player.render();
 
     if (m.hasAudio && App.settings.waveforms !== false) {
-      window.api.peaks(m.path).then(pk => { if (pk) { c.peaks = pk; Store.emit('media-thumbs', m.id); } });
+      LIMIT.peaks(() => window.api.peaks(m.path)).then(pk => { if (pk) { c.peaks = pk; Store.emit('media-thumbs', m.id); } });
     }
-    if (m.type === 'video') await this.buildThumbs(m);
+    if (m.type === 'video') await LIMIT.thumbs(() => this.cache[m.id] === c && this.buildThumbs(m));
   },
 
   loadImage(src) {
@@ -138,7 +144,7 @@ const MediaLib = {
       await new Promise(r => { const to = setTimeout(r, 3000); v.onseeked = () => { clearTimeout(to); r(); }; v.currentTime = Math.max(0, tt); });
       const cv = document.createElement('canvas');
       cv.width = w; cv.height = h;
-      cv.getContext('2d').drawImage(v, 0, 0, w, h);
+      cv.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, w, h);
       thumbs.push(cv);
       if (i === 0 || i === n - 1 || i % 8 === 0) { c.thumbs = thumbs.slice(); if (i === 0) c.poster = cv.toDataURL('image/jpeg', 0.8); Store.emit('media-thumbs', m.id); }
     }
