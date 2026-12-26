@@ -51,7 +51,7 @@ const Inspector = {
     for (const r of document.querySelectorAll('.pr[data-path]')) {
       const T = this.targets(r.dataset.path)[0]; if (!T) continue;
       const s = this.spec(r.dataset.path, T), v = this.get(T, r.dataset.path); if (!s || v === undefined) continue;
-      const el = r.querySelector('.val'), sl = r.querySelector('input[type=range]'); if (el && !el.querySelector('input')) el.textContent = this.fmt(s, v); if (sl && document.activeElement !== sl || sl && !this.sliding) { sl.value = s.to(v); App.updateRange(sl); }
+      const el = r.querySelector('.val'), sl = r.querySelector('input[type=range]'); if (el && !el.querySelector('input')) el.textContent = this.fmt(s, v); if (sl && document.activeElement !== sl || sl && !this.sliding) { sl.value = s.to(v); }
       const kd = r.querySelector('.kd'); if (kd) kd.classList.toggle('on', (T.kf[r.dataset.path] || []).some(k => Math.abs(k.t - (Player.time - T.start)) < frameDur() / 2));
     }
     document.getElementById('fxControls').style.setProperty('--ph', clamp((Player.time - c.start) / clipDur(c), 0, 1));
@@ -131,8 +131,7 @@ const Inspector = {
   bindRow(r) {
     const path = r.dataset.path, T = () => this.targets(path)[0], S = () => this.spec(path, T()), lim = (s, v) => s.hard ? clamp(v, s.min < 0 ? -s.hard : 0, s.hard) : /^transform\.[xy]$/.test(path) ? v : clamp(v, s.min, s.max);
     const val = r.querySelector('.val'), sl = r.querySelector('input[type=range]');
-    App.updateRange(sl);
-    sl.addEventListener('input', () => { this.sliding = true; App.updateRange(sl); this.set(path, S().from(+sl.value)); });
+    sl.addEventListener('input', () => { this.sliding = true; this.set(path, S().from(+sl.value)); });
     sl.addEventListener('change', () => { this.sliding = false; if (this.editing) this.end(); });
     val.addEventListener('mousedown', (e) => {
       if (e.button || val.querySelector('input')) return; e.preventDefault();
@@ -196,7 +195,7 @@ const Inspector = {
     if (p.lut) $('#lutX').onclick = () => ch(x => { x.p.lut = ''; });
     el.querySelectorAll('[data-cv]').forEach(b => { b.onclick = () => { this.curve = b.dataset.cv; this.renderLumetri(); }; });
     this.bindCurve($('#curve')); el.querySelectorAll('[data-wh]').forEach(w => this.bindWheel(w));
-    el.querySelectorAll('[data-wl]').forEach(i => { App.updateRange(i); i.oninput = () => { this.begin('Lumetri Color'); App.updateRange(i); for (const x of Store.selectedClips().filter(q => VID(q))) this.lum(x, true).p[i.dataset.wl][2] = +i.value / 100; this.refresh(); }; i.onchange = () => this.end(); i.ondblclick = () => { ch(x => { x.p[i.dataset.wl][2] = 0; }); }; });
+    el.querySelectorAll('[data-wl]').forEach(i => { i.oninput = () => { this.begin('Lumetri Color'); for (const x of Store.selectedClips().filter(q => VID(q))) this.lum(x, true).p[i.dataset.wl][2] = +i.value / 100; this.refresh(); }; i.onchange = () => this.end(); i.ondblclick = () => { ch(x => { x.p[i.dataset.wl][2] = 0; }); }; });
   },
   bindCurve(cv) {
     const ctx = cv.getContext('2d'), c = () => Store.selectedClips().find(x => VID(x)), pts = () => this.lum(c()).p.curves[this.curve], N = 256;

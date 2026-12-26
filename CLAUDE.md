@@ -38,6 +38,11 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - Program działa w jednej instancji na folder danych. Wersja przenośna czeka z oknem ładowania na plik z `VC_READY_FILE`.
 - Test: `VC_TEST_SCRIPT=<plik.js>` wykonuje skrypt w oknie, wypisuje wynik i zamyka program. Używaj osobnego `--user-data-dir` oraz osobnych `TEMP`/`TMP`, żeby nie ruszyć ustawień i autozapisu użytkownika. Przy kilku oknach naraz dodaj `--disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion`, bo Chromium usypia zasłonięte okna.
 
+## Wspólny wygląd z innymi programami
+
+- `src/brand.css` i `src/brand.js` (globalny `Brand`: motywy, akcenty, ikony, ekran startowy, okno Ustawień, strona O programie) to kopie. Źródło jest w `MediaTools/wspolne`, po zmianie uruchom tam `node kopiuj.js`. Nie poprawiaj kopii.
+- Kolory bierz ze zmiennych `--b-*`. Okno nazywa się „Ustawienia”, otwiera je Ctrl+, a Anuluj cofa podgląd zmian.
+
 ## Nowa wersja
 
 1. Podnieś `version` w `package.json`, zbuduj i sprawdź gotowy plik exe.

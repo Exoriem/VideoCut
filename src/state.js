@@ -46,8 +46,8 @@ const DEFAULT_SHAPE = () => ({ type: 'rect', w: 600, h: 300, fill: '#3b82f6', fi
 const newTrack = (type, name = '') => ({ id: uid('t'), type, name, muted: false, hidden: false, locked: false, solo: false, target: false, sync: true, volume: 1, pan: 0 });
 const SEQ_KEYS = ['settings', 'tracks', 'clips', 'markers', 'transitions', 'inPt', 'outPt'];
 function newSequence(settings) {
-  const tracks = [...['V3', 'V2', 'V1'].map(n => newTrack('video', n)), ...['A1', 'A2', 'A3'].map(n => newTrack('audio', n))];
-  tracks[2].target = tracks[3].target = true;
+  const tracks = [...['V2', 'V1'].map(n => newTrack('video', n)), ...['A1', 'A2'].map(n => newTrack('audio', n))];
+  for (const x of tracks) x.target = x.name === 'V1' || x.name === 'A1';
   return { settings: Object.assign({ width: 1920, height: 1080, fps: 30, bg: '#000000' }, settings), tracks, clips: [], markers: [], transitions: [], inPt: null, outPt: null };
 }
 // The open sequence lives directly on the project object; the others are parked in seqs[].data

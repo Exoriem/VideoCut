@@ -48,8 +48,7 @@ const ExportView = {
       <div class="ex-foot"><button class="btn" id="xBack">${t('exp.cancel')}</button><button class="btn primary" id="xGo">${t('exp.start')}</button></div></div>`;
     const $ = (q) => el.querySelector(q), snap = () => { this.shot = Player.canvas.toDataURL('image/jpeg', 0.85); $('#xImg').src = this.shot; };
     snap();
-    el.querySelectorAll('input[type=range]').forEach(r => App.updateRange(r));
-    let to; $('#xSeek').oninput = (q) => { App.updateRange(q.target); Player.seek(fq(+q.target.value)); $('#xTc').textContent = fmtTC(Player.time); clearTimeout(to); to = setTimeout(snap, 180); };
+    let to; $('#xSeek').oninput = (q) => { Player.seek(fq(+q.target.value)); $('#xTc').textContent = fmtTC(Player.time); clearTimeout(to); to = setTimeout(snap, 180); };
     $('#xName').oninput = (q) => { this.name = q.target.value; };
     $('#xDir').onclick = async (q) => { q.preventDefault(); const d = await window.api.folderDialog(this.dir); if (d) { this.dir = App.settings.exportDir = d; App.saveSettings(); this.render(); } };
     $('#xPre').onchange = (q) => { this.pre = q.target.value; if (this.pre) Object.assign(o, EXPORT_PRESETS[this.pre][2]); this.render(); };

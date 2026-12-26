@@ -118,7 +118,7 @@ function createSplash() {
   if (process.env.VC_READY_FILE) return;
   splash = new BrowserWindow({
     width: 460, height: 190, frame: false, resizable: false, maximizable: false, fullscreenable: false,
-    center: true, show: false, backgroundColor: '#15161a', title: 'VideoCut',
+    center: true, show: false, backgroundColor: '#161616', title: 'VideoCut',
     icon: path.join(__dirname, 'build', 'icon.png')
   });
   splash.once('ready-to-show', () => { if (splash) splash.show(); });
@@ -145,7 +145,7 @@ function showMain() {
 function createWindow() {
   win = new BrowserWindow({
     width: 1500, height: 920, minWidth: 1100, minHeight: 700,
-    backgroundColor: '#15161a',
+    backgroundColor: '#161616',
     title: 'VideoCut',
     icon: path.join(__dirname, 'build', 'icon.png'),
     autoHideMenuBar: true,

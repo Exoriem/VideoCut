@@ -9,11 +9,11 @@ WindowIcon Off
 AutoCloseWindow True
 RequestExecutionLevel ${REQUEST_EXECUTION_LEVEL}
 
-!define C_BG "15161A"
-!define C_TRACK "2D3037"
-!define C_ACCENT "7C5CFF"
-!define C_FG "E8E9ED"
-!define C_FG2 "A7AAB3"
+!define C_BG "161616"
+!define C_TRACK "3A3A3A"
+!define C_ACCENT "2F7DE1"
+!define C_FG "E2E2E2"
+!define C_FG2 "B0B0B0"
 !define WIN_W 460
 !define WIN_H 190
 !define BAR_X 28

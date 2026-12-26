@@ -8,8 +8,8 @@ window.Panels = {
     $('fxSearch').addEventListener('input', () => this.renderEffects());
     $('viewList').addEventListener('click', () => { App.settings.prjView = 'list'; App.saveSettings(); this.renderProject(); });
     $('viewIcon').addEventListener('click', () => { App.settings.prjView = 'icon'; App.saveSettings(); this.renderProject(); });
-    $('iconSize').value = App.settings.iconSize; App.updateRange($('iconSize'));
-    $('iconSize').addEventListener('input', () => { App.settings.iconSize = +$('iconSize').value; App.updateRange($('iconSize')); $('mediaList').style.setProperty('--icon', App.settings.iconSize + 'px'); });
+    $('iconSize').value = App.settings.iconSize;
+    $('iconSize').addEventListener('input', () => { App.settings.iconSize = +$('iconSize').value; $('mediaList').style.setProperty('--icon', App.settings.iconSize + 'px'); });
     $('iconSize').addEventListener('change', () => App.saveSettings());
     $('newItem').addEventListener('click', (e) => App.showCtx(e.clientX, e.clientY - 10, Menus.ctx(['newSeq', 'newBin', '-', 'newAdjust', 'newMatte', 'newBlack', '-', 'newText', 'import'])));
     $('prjDel').addEventListener('click', () => this.deleteSelected());

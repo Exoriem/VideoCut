@@ -57,7 +57,6 @@ const Timeline = {
     this.pps = clamp(pps, 0.5, 3000);
     const s = document.getElementById('zoomSlider');
     s.value = Math.log(this.pps / 0.5) / Math.log(6000) * 100;
-    App.updateRange(s);
     this.updateWidth();
     if (scroll) this.scrollEl.scrollLeft = scroll(this.pps);
     this.readView(); this.drawRuler(); this.updatePlayhead(true, false);

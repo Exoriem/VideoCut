@@ -18,7 +18,7 @@ Układ, menu, narzędzia i skróty odpowiadają Adobe Premiere Pro.
 - **Efekty i przejścia:** korekcja koloru z krzywymi, kołami i LUT (.cube), Ultra Key, rozmycie, wyostrzanie, kadrowanie, tryby mieszania, warstwy dopasowania, przejścia wideo i audio, efekty dźwięku, automatyczne ściszanie muzyki pod dialogiem.
 - **Grafika i napisy:** tekst, prostokąt, elipsa, gotowe style, import i eksport SRT.
 - **Eksport:** H.264, HEVC, ProRes, MOV, MKV, WebM, GIF, MP3, AAC, WAV; kodowanie sprzętowe NVIDIA / Intel / AMD, jeśli karta je obsługuje.
-- **Ustawienia:** polski / English, trzy motywy, własne skróty klawiszowe (Edycja → Skróty klawiszowe). Projekty z wersji 1.x otwierają się i są zamieniane na nowy format.
+- **Ustawienia:** polski / English, motywy (jak w Windows, ciemny, czarny, jasny), kolor akcentu, własne skróty klawiszowe (Edycja → Skróty klawiszowe). Projekty z wersji 1.x otwierają się i są zamieniane na nowy format.
 
 Shift przytrzymany podczas przeciągania wyłącza przyciąganie. Zablokowanej ścieżki nie da się edytować.
 

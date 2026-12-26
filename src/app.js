@@ -5,9 +5,8 @@ const TEXT_PRESETS = {
   caption: { size: 46, bold: false, bgOn: true, bg: '#000000', bgOpacity: 0.65, shadow: false, _y: 0.4 },
   big: { size: 220, bold: true, font: 'Impact', outline: 6, color: '#ffd34d', shadow: true }
 };
-const ACCENTS = ['#4096f3', '#7c5cff', '#06b6d4', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
 const LAYOUT = { srcW: 0.46, sideW: 330, prjW: 400, botH: 0.45 };
-const DEFAULT_SETTINGS = { v: 2, lang: 'pl', theme: 'dark', accent: '#4096f3', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', projectDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
+const DEFAULT_SETTINGS = { v: 3, lang: 'pl', theme: 'dark', accent: '#2f7de1', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', projectDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
 const WS_DEF = { editing: { source: 'source', project: 'project', side: null }, color: { source: 'scopes', project: 'project', side: 'lumetri' }, effects: { source: 'controls', project: 'effects', side: 'lumetri' }, audio: { source: 'mixer', project: 'project', side: 'sound' }, graphics: { source: 'controls', project: 'project', side: 'graphics' } };
 const PANEL_FRAME = { source: 'frSource', controls: 'frSource', mixer: 'frSource', scopes: 'frSource', program: 'frProgram', lumetri: 'frSide', graphics: 'frSide', sound: 'frSide', project: 'frProject', effects: 'frProject', markers: 'frProject', history: 'frProject', info: 'frProject', timeline: 'frTimeline' };
 const byId = (id) => document.getElementById(id);
@@ -22,7 +21,10 @@ const App = {
     if ((saved.v || 1) < 2) { // settings of the 1.x interface
       if (saved.accent === '#7c5cff') this.settings.accent = DEFAULT_SETTINGS.accent;
       for (const k of ['leftW', 'rightW', 'tlH']) delete this.settings[k];
-      this.settings.v = 2;
+    }
+    if ((saved.v || 1) < 3) { // the palette shared by all the programs
+      if (saved.theme === 'midnight') this.settings.theme = 'black';
+      this.settings.accent = Brand.nearest(this.settings.accent); this.settings.v = 3;
     }
     this.settings.layout = { ...LAYOUT, ...this.settings.layout };
     LANG = this.settings.lang;
@@ -73,8 +75,8 @@ const App = {
     document.querySelectorAll('[data-frame]').forEach(f => f.addEventListener('mousedown', () => { const p = f.querySelector('.pane.active'); this.setFocus(p ? p.dataset.pane === 'controls' ? 'controls' : p.dataset.pane : 'timeline', f); }, true));
     byId('sideClose').addEventListener('click', () => { this.side = null; this.applyPanels(); });
     document.querySelector('[data-mode=edit]').addEventListener('click', () => ExportView.close());
-    const vol = byId('previewVolume'); vol.value = this.settings.monitorVol; this.updateRange(vol);
-    vol.addEventListener('input', () => { this.updateRange(vol); this.settings.monitorVol = +vol.value; if (Player.monitor) Player.monitor.gain.value = +vol.value; if (Monitor.el && Monitor.el.pause) Monitor.el.volume = +vol.value; });
+    const vol = byId('previewVolume'); vol.value = this.settings.monitorVol;
+    vol.addEventListener('input', () => { this.settings.monitorVol = +vol.value; if (Player.monitor) Player.monitor.gain.value = +vol.value; if (Monitor.el && Monitor.el.pause) Monitor.el.volume = +vol.value; });
     vol.addEventListener('change', () => this.saveSettings());
     byId('zoomSlider').addEventListener('input', (e) => Timeline.zoomFromSlider(+e.target.value));
     byId('ddZoom').addEventListener('click', (e) => this.menuAt(e, this.zoomMenu())); byId('ddQual').addEventListener('click', (e) => this.menuAt(e, this.qualityMenu()));
@@ -309,7 +311,6 @@ const App = {
   updateTitle() { const n = Store.filePath ? Store.filePath.split(/[\\/]/).pop().replace(/\.vcut$/i, '') : t('app.untitled'); byId('projectTitle').innerHTML = escapeHtml(n) + (Store.dirty ? ' <span class="dirty">– ' + L('Edytowano', 'Edited') + '</span>' : ''); document.title = (Store.dirty ? '• ' : '') + n + ' — VideoCut'; },
   updateRes() { const s = Store.project.settings; byId('projectRes').textContent = s.width + '×' + s.height + ' · ' + s.fps + ' fps'; },
   updateStatus() { const n = Store.selectedClips().length; byId('statusL').textContent = n ? L('Zaznaczono klipów: ', 'Clips selected: ') + n : L('Klik: zaznacz · przeciągnij: przesuń · Alt: kopiuj · Ctrl: wstaw · Shift: bez przyciągania', 'Click: select · drag: move · Alt: copy · Ctrl: insert · Shift: no snapping'); byId('statusR').textContent = 'VideoCut ' + this.info.version; },
-  updateRange(r) { const a = +(r.min || 0), b = +(r.max || 100); r.style.setProperty('--pct', (+r.value - a) / (b - a) * 100 + '%'); },
 
   // ---------------------------------------------------------------- project files
   serialize() { return JSON.stringify({ app: 'VideoCut', ...Store.project }, null, 1); },
@@ -330,7 +331,7 @@ const App = {
   async requestClose() { if (ExportView.busy) return ExportView.note(L('Trwa eksport. Aby zamknąć program, najpierw go anuluj.', 'Export in progress. Cancel it before closing the program.')); if (await this.confirmDiscard()) { await window.api.writeText(this.autosavePath, ''); window.api.closeConfirmed(); } },
   autosave() { if (this.settings.autosave && Store.dirty && (Store.project.clips.length || Store.project.media.length)) window.api.writeText(this.autosavePath, JSON.stringify({ filePath: Store.filePath, project: { app: 'VideoCut', ...Store.project } })); },
 
-  applyTheme() { const d = document.documentElement; d.dataset.theme = this.settings.theme; d.style.setProperty('--accent', this.settings.accent); d.lang = this.settings.lang; if (Timeline.ruler) { Timeline.drawRuler(); Timeline.queueVisuals(); } },
+  applyTheme() { document.documentElement.lang = this.settings.lang; Brand.setLang(this.settings.lang); Brand.apply({ theme: this.settings.theme, accent: this.settings.accent, after: () => { if (Timeline.ruler) { Timeline.drawRuler(); Timeline.queueVisuals(); } } }); },
   applyLayout() { const l = this.settings.layout, s = document.documentElement.style; s.setProperty('--src', l.srcW); s.setProperty('--side', l.sideW + 'px'); s.setProperty('--prj', l.prjW + 'px'); s.setProperty('--bot', l.botH * 100 + '%'); Player.fitCanvas(); },
   async saveSettings() { const r = await window.api.saveSettings(this.settings); if (r) { this.info.ffmpeg = r.ffmpeg; this.info.ffprobe = r.ffprobe; } },
 
@@ -338,10 +339,9 @@ const App = {
   openModal(html, onBind) {
     const layer = document.getElementById('modalLayer');
     const m = document.getElementById('modal');
-    m.innerHTML = html;
+    m.classList.remove('bare'); m.innerHTML = html;
     layer.classList.remove('hidden');
     m.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => this.closeModal()));
-    m.querySelectorAll('input[type=range]').forEach(r => this.updateRange(r));
     layer.onmousedown = (e) => { if (e.target === layer && !this.modalLocked) this.closeModal(); };
     if (onBind) onBind(m);
   },
@@ -375,72 +375,37 @@ const App = {
       d.querySelector('.rs2').onclick = () => { delete this.settings.keys[id]; this.saveSettings(); this.relabel(); draw(m); }; box.appendChild(d); } };
     this.openModal(this.head(t('help.title')) + '<div class="modal-body keysb"><input class="inp" id="kq" placeholder="' + L('Szukaj', 'Search') + '"><div id="kl"></div></div><div class="modal-foot"><button class="btn" id="kr">' + L('Przywróć wszystkie domyślne', 'Restore all defaults') + '</button><button class="btn primary" data-close>' + t('set.close') + '</button></div>', (m) => { m.querySelector('#kq').oninput = () => draw(m); m.querySelector('#kr').onclick = () => { this.settings.keys = {}; this.saveSettings(); this.relabel(); draw(m); }; draw(m); });
   },
-  aboutHtml() {
-    return `<div class="about"><img src="logo.svg" alt="" draggable="false"><h2>VideoCut</h2><div class="about-v">${L('Wersja', 'Version')} ${this.info.version}</div>
-      <p>${L('Edytor wideo dla Windows z układem i skrótami znanymi z Premiere Pro: montaż na wielu ścieżkach, klatki kluczowe, korekcja koloru, przejścia, napisy, miks dźwięku i eksport do najpopularniejszych formatów. Projekty zapisują się w plikach .vcut.', 'A video editor for Windows with the layout and shortcuts known from Premiere Pro: multi-track editing, keyframes, colour correction, transitions, titles, audio mixing and export to the most popular formats. Projects are saved as .vcut files.')}</p>
-      <div class="about-card"><div>${t('set.author')}: <b>Exoriem</b></div><a href="#" id="setAuthor" class="about-link">${icon('github')}<span>https://github.com/Exoriem</span></a></div>
-      <small>${L('Zbudowano w oparciu o Electron i FFmpeg. Niezależny projekt, niezwiązany z firmą Adobe.', 'Built with Electron and FFmpeg. An independent project, not affiliated with Adobe.')}</small></div>`;
-  },
   showAbout() { this.showSettings('about'); },
   // changes apply at once; Cancel, X and Esc restore `before`
-  showSettings(tab = 'ui', before = clone(this.settings)) {
-    const s = this.settings;
-    const seg = (key, opts) => `<div class="seg" data-seg="${key}">${opts.map(([v, l]) => `<button data-v="${v}" class="${s[key] === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-    this.openModal(`${this.head(L('Preferencje', 'Preferences'))}
-      <div class="mtabs">${[['ui', L('Interfejs', 'Interface')], ['perf', L('Wydajność i pliki', 'Performance and Files')], ['about', t('set.about')]].map(([k, n]) => `<button data-tab="${k}">${n}</button>`).join('')}</div>
-      <div class="modal-body prefs"><div data-page="ui">
-        <div class="field"><label>${t('set.language')}</label>${seg('lang', [['pl', 'Polski'], ['en', 'English']])}</div>
-        <div class="field"><label>${t('set.theme')}</label>${seg('theme', [['dark', t('set.dark')], ['midnight', t('set.midnight')], ['light', t('set.light')]])}</div>
-        <div class="field"><label>${t('set.accent')}</label><div class="accent-swatches">${ACCENTS.map(a => `<div class="swatch ${s.accent === a ? 'on' : ''}" data-acc="${a}" style="background:${a}"></div>`).join('')}</div></div>
-        <div class="field"><label>${L('Oś czasu', 'Timeline')}</label>
-          <label class="chk"><input type="checkbox" data-chk="thumbs" ${s.thumbs ? 'checked' : ''}>${t('set.thumbs')}</label>
-          <label class="chk"><input type="checkbox" data-chk="waveforms" ${s.waveforms ? 'checked' : ''}>${t('set.waveforms')}</label>
-        </div>
-        <div class="field"><label>${t('set.defaultImageDur')}</label><input class="inp" type="number" min="0.5" max="120" step="0.5" id="setImgDur" value="${s.defaultImageDur}" style="width:120px"></div>
-        </div><div data-page="perf">
-        <div class="field"><label>${t('set.previewQuality')}</label>${seg('previewQuality', [['full', t('set.full')], ['half', t('set.half')], ['quarter', t('set.quarter')]])}</div>
-        <div class="field"><label class="chk"><input type="checkbox" data-chk="autosave" ${s.autosave ? 'checked' : ''}>${t('set.autosave')}</label></div>
-        ${[['projectDir', L('Domyślny folder projektów', 'Default project folder')], ['exportDir', t('set.exportDir')]].map(([k, n]) => `<div class="field"><label>${n}</label><div class="field-row"><input class="inp" data-dir="${k}" value="${escapeHtml(s[k] || this.info.defaultDir)}"><button class="btn" data-browse="${k}">${t('set.browse')}</button></div></div>`).join('')}
-        <div class="field"><label>${t('set.ffmpeg')}</label><div class="field-row"><input class="inp" id="setFfmpeg" value="${escapeHtml(s.ffmpegDir || '')}"><button class="btn" id="setBrowseFf">${t('set.browse')}</button></div>
-          <div id="ffStatus">${this.info.ffmpeg ? `<span class="ok-text">${t('set.ffmpegFound')} ${escapeHtml(this.info.ffmpeg)}</span>` : `<span class="err-text">${t('set.ffmpegMissing')}</span>`}</div></div>
-        </div><div data-page="about">${this.aboutHtml()}</div>
-      </div>
-      <div class="modal-foot"><button class="btn" data-close>${t('msg.cancel')}</button><button class="btn primary" id="setOk">OK</button></div>`, (m) => {
-      const show = (k) => { tab = k; m.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === k)); m.querySelectorAll('[data-page]').forEach(p => p.classList.toggle('hidden', p.dataset.page !== k)); };
-      m.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => show(b.dataset.tab); }); show(tab);
-      document.getElementById('modalLayer').onmousedown = null; // a stray click must not discard the changes
-      this.onModalClose = () => { if (JSON.stringify(before) === JSON.stringify(s)) return; for (const k in s) if (!(k in before)) delete s[k]; Object.assign(s, before); this.applyTheme(); this.relabel(); Player.resize(); Timeline.queueVisuals(); this.saveSettings(); };
-      m.querySelector('#setOk').onclick = () => { this.onModalClose = null; this.closeModal(); };
-      m.querySelector('#setAuthor').onclick = (e) => { e.preventDefault(); window.api.openAuthor(); };
-      m.querySelectorAll('[data-seg]').forEach(sg => sg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-        sg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-        const key = sg.dataset.seg;
-        s[key] = b.dataset.v;
-        if (key === 'lang') { this.relabel(); this.showSettings(tab, before); }
-        if (key === 'theme') { this.applyTheme(); Timeline.drawRuler(); }
-        if (key === 'previewQuality') { Player.resize(); this.updateToggles(); }
-        this.saveSettings();
-      })));
-      m.querySelectorAll('[data-acc]').forEach(sw => sw.addEventListener('click', () => {
-        s.accent = sw.dataset.acc; this.applyTheme();
-        m.querySelectorAll('[data-acc]').forEach(x => x.classList.toggle('on', x === sw));
-        this.saveSettings();
-      }));
-      m.querySelectorAll('[data-chk]').forEach(ch => ch.addEventListener('change', () => { s[ch.dataset.chk] = ch.checked; this.saveSettings(); Timeline.queueVisuals(); }));
-      m.querySelector('#setImgDur').addEventListener('change', (e) => { s.defaultImageDur = clamp(parseFloat(e.target.value) || 5, 0.5, 120); this.saveSettings(); });
-      m.querySelectorAll('[data-dir]').forEach(i => { // an empty field or an unusable path brings the default folder back
-        const k = i.dataset.dir, set = async (d) => { d = d.trim(); if (d && d !== this.info.defaultDir && !(await window.api.ensureDir(d))) { toast(L('Nie można użyć tego folderu: ', 'This folder cannot be used: ') + d, true); d = ''; } s[k] = d === this.info.defaultDir ? '' : d; i.value = s[k] || this.info.defaultDir; this.saveSettings(); };
-        i.addEventListener('change', () => set(i.value));
-        m.querySelector(`[data-browse=${k}]`).addEventListener('click', async () => { const d = await window.api.folderDialog(await this.folder(k)); if (d) set(d); });
-      });
-      const ffUpdate = async () => {
-        await this.saveSettings();
-        m.querySelector('#ffStatus').innerHTML = this.info.ffmpeg ? `<span class="ok-text">${t('set.ffmpegFound')} ${escapeHtml(this.info.ffmpeg)}</span>` : `<span class="err-text">${t('set.ffmpegMissing')}</span>`;
-      };
-      m.querySelector('#setFfmpeg').addEventListener('change', (e) => { s.ffmpegDir = e.target.value; ffUpdate(); });
-      m.querySelector('#setBrowseFf').addEventListener('click', async () => { const d = await window.api.folderDialog(); if (d) { s.ffmpegDir = d; m.querySelector('#setFfmpeg').value = d; ffUpdate(); } });
-      m.querySelectorAll('input.inp').forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
-    });
+  SET_KEYS: ['theme', 'accent', 'thumbs', 'waveforms', 'defaultImageDur', 'previewQuality', 'autosave', 'projectDir', 'exportDir', 'ffmpegDir'],
+  showSettings(tab = 'look', before = clone(this.settings)) {
+    const s = this.settings, { row, sw, select, input, button, h } = Brand;
+    const refresh = () => { this.applyTheme(); this.relabel(); Player.resize(); this.updateToggles(); Timeline.queueVisuals(); return this.saveSettings(); };
+    const put = (k, v) => { s[k] = v; this.saveSettings(); };
+    const dir = (k, label) => { // an empty field or an unusable path brings the default folder back
+      const set = async (d) => { d = d.trim(); if (d && d !== this.info.defaultDir && !(await window.api.ensureDir(d))) { toast(L('Nie można użyć tego folderu: ', 'This folder cannot be used: ') + d, true); d = ''; } put(k, d === this.info.defaultDir ? '' : d); i.value = s[k] || this.info.defaultDir; };
+      const i = input(s[k] || this.info.defaultDir, set, { title: s[k] || this.info.defaultDir }); return row(label, [i, button(t('set.browse'), async () => { const d = await window.api.folderDialog(await this.folder(k)); if (d) set(d); })]);
+    };
+    const pages = [
+      { id: 'look', icon: 'look', label: L('Wygląd', 'Appearance'), build: () => Brand.look({ theme: s.theme, accent: s.accent, lang: s.lang, onTheme: v => { s.theme = v; this.applyTheme(); this.saveSettings(); }, onAccent: v => { s.accent = v; this.applyTheme(); this.saveSettings(); }, onLang: v => { s.lang = v; refresh(); this.showSettings('look', before); } }) },
+      { id: 'edit', icon: 'film', label: L('Montaż', 'Editing'), build: () => [
+        row(t('set.thumbs'), sw(s.thumbs, v => { put('thumbs', v); Timeline.queueVisuals(); })),
+        row(t('set.waveforms'), sw(s.waveforms, v => { put('waveforms', v); Timeline.queueVisuals(); })),
+        row(t('set.defaultImageDur'), input(s.defaultImageDur, (v, e) => { put('defaultImageDur', clamp(parseFloat(v) || 5, 0.5, 120)); e.value = s.defaultImageDur; }, { type: 'number', min: '0.5', max: '120', step: '0.5' }))] },
+      { id: 'files', icon: 'files', label: L('Wydajność i pliki', 'Performance and files'), build: () => {
+        const st = h('small'), ff = () => { st.className = this.info.ffmpeg ? 'ok-text' : 'err-text'; st.textContent = this.info.ffmpeg ? t('set.ffmpegFound') + ' ' + this.info.ffmpeg : t('set.ffmpegMissing'); }; ff();
+        const set = async (v) => { s.ffmpegDir = i.value = v; await this.saveSettings(); ff(); }, i = input(s.ffmpegDir || '', set), r = row(t('set.ffmpeg'), [i, button(t('set.browse'), async () => { const d = await window.api.folderDialog(); if (d) set(d); })]); r.querySelector('.b-lab').append(st);
+        return [row(t('set.previewQuality'), select([['full', t('set.full')], ['half', t('set.half')], ['quarter', t('set.quarter')]], s.previewQuality, v => { put('previewQuality', v); Player.resize(); this.updateToggles(); })), row(t('set.autosave'), sw(s.autosave, v => put('autosave', v))), dir('projectDir', L('Domyślny folder projektów', 'Default project folder')), dir('exportDir', t('set.exportDir')), r];
+      } },
+      { id: 'about', icon: 'info', label: t('set.about'), build: () => Brand.about({ logo: 'logo.svg', name: 'VideoCut', version: this.info.version, open: () => window.api.openAuthor(),
+        text: L('Edytor wideo dla Windows z układem i skrótami znanymi z Premiere Pro: montaż na wielu ścieżkach, klatki kluczowe, korekcja koloru, przejścia, napisy, miks dźwięku i eksport do najpopularniejszych formatów. Projekty zapisują się w plikach .vcut.', 'A video editor for Windows with the layout and shortcuts known from Premiere Pro: multi-track editing, keyframes, colour correction, transitions, titles, audio mixing and export to the most popular formats. Projects are saved as .vcut files.'),
+        built: L('Zbudowano w oparciu o Electron i FFmpeg. Niezależny projekt, niezwiązany z firmą Adobe.', 'Built with Electron and FFmpeg. An independent project, not affiliated with Adobe.') }) }];
+    const ui = Brand.settings({ pages, page: tab, onCancel: () => this.closeModal(), onOk: () => { if (document.activeElement) document.activeElement.blur(); this.onModalClose = null; this.closeModal(); }, onReset: () => { for (const k of this.SET_KEYS) s[k] = DEFAULT_SETTINGS[k]; refresh().then(() => ui.refresh()); } });
+    this.openModal('', (m) => { m.classList.add('bare'); m.append(ui.el); });
+    document.getElementById('modalLayer').onmousedown = null; // a stray click must not discard the changes
+    ui.el.addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); });
+    this.onModalClose = () => { if (JSON.stringify(before) === JSON.stringify(s)) return; for (const k in s) if (!(k in before)) delete s[k]; Object.assign(s, before); refresh(); };
+    ui.el.focus();
   },
 
 

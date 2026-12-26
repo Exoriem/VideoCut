@@ -38,7 +38,7 @@ const CMDS = {
   selectAll: ['Zaznacz wszystko', 'Select All', 'Ctrl+A', () => Store.select(Store.project.clips.map(x => x.id))],
   deselect: ['Odznacz wszystko', 'Deselect All', ['Ctrl+Shift+A', 'Escape'], () => { Store.clearSelection(); Timeline.setGap(null); }],
   keys: ['Skróty klawiszowe…', 'Keyboard Shortcuts…', 'Ctrl+Alt+K', () => App.showKeys()],
-  settings: ['Preferencje…', 'Preferences…', 'Ctrl+,', () => App.showSettings()],
+  settings: ['Ustawienia…', 'Settings…', 'Ctrl+,', () => App.showSettings()],
   // ---------- Clip
   rename: ['Zmień nazwę…', 'Rename…', '', () => App.renameClip(), { en: selN }],
   speed: ['Prędkość/Czas trwania…', 'Speed/Duration…', 'Ctrl+R', () => App.showSpeed(), { en: selN }],
