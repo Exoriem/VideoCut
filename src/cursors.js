@@ -3,13 +3,14 @@
 const CUR = (() => {
   const RED = '#ff5a5a', YEL = '#ffd23f', W = '#fff';
   const arrowL = 'M13 16H4M8 12l-4 4 4 4', arrowR = 'M19 16h9M24 12l4 4-4 4';
-  // double-edged razor blade; its left edge is where the cut lands
-  const blade = (dx) => [{ d: `M${6 + dx} 3h8v3h3v20h-3v3h-8v-3h-3V6h3z`, fill: W, k: '#333' }, { d: `M${10 + dx} 9v14M${8 + dx} 12h4M${8 + dx} 20h4`, c: '#222', w: 1.8, plain: 1 }];
+  // small tilted razor blade with a thin line beside it; the line is where the cut lands
+  const blade = (x) => [{ d: `M${10.6 + x} 1.900l8.500 8.500-5.700 5.700-8.500-8.500z`, fill: W, k: '#fff', w: 0.2 }, { d: `M${9.400 + x} 6.400l5.200 5.200`, c: '#222', w: 1.8, plain: 1 }];
+  const cut = [{ d: 'M3.500 4v13', c: '#111', w: 2.6, plain: 1 }, { d: 'M3.500 4v13', w: 1, plain: 1 }];
   const trk = (dir, two) => [0, two ? 8 : null].filter(x => x !== null).map(o => dir > 0 ? `M${4 + o} 16h12M${11 + o} 11l5 5-5 5` : `M${28 - o} 16h-12M${21 - o} 11l-5 5 5 5`);
   const lens = (plus) => [{ d: 'M13 4a9 9 0 1 0 .01 0z', fill: 'rgba(255,255,255,.35)' }, { d: 'M20 20l8 8', w: 3 }, 'M9 13h8' + (plus ? 'M13 9v8' : '')];
   const cross = 'M12 3v18M3 12h18';
   const defs = {
-    razor: [3, 16, 'crosshair', blade(0)], razorAll: [3, 16, 'crosshair', [...blade(12), ...blade(0)]],
+    razor: [3, 10, 'crosshair', [...cut, ...blade(2)]], razorAll: [3, 10, 'crosshair', [...cut, ...blade(9), ...blade(2)]],
     trackFwd: [16, 16, 'e-resize', trk(1, true)], trackBack: [16, 16, 'w-resize', trk(-1, true)],
     trimL: [16, 16, 'ew-resize', [{ d: 'M21 6h-5v20h5', c: RED, w: 3 }, { d: arrowL, c: RED }]], trimR: [16, 16, 'ew-resize', [{ d: 'M11 6h5v20h-5', c: RED, w: 3 }, { d: arrowR, c: RED }]],
     rippleL: [16, 16, 'ew-resize', [{ d: 'M21 6h-5v20h5', c: YEL, w: 3 }, { d: arrowL, c: YEL }]], rippleR: [16, 16, 'ew-resize', [{ d: 'M11 6h5v20h-5', c: YEL, w: 3 }, { d: arrowR, c: YEL }]],

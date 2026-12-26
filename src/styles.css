@@ -34,8 +34,7 @@ input, select, textarea { font: 12px var(--font); color: var(--fg); }
 /* ---------- menu bar and header ---------- */
 #app { display: flex; flex-direction: column; height: 100vh; }
 #menurow { display: flex; align-items: center; height: 26px; background: var(--bg-2); padding: 0 6px; flex-shrink: 0; }
-.logo { width: 18px; height: 18px; border-radius: 4px; background: var(--accent); color: #fff; display: grid; place-items: center; margin-right: 6px; }
-.logo .ic { width: 12px; height: 12px; }
+.logo { width: 18px; height: 18px; margin-right: 6px; }
 #menubar { display: flex; }
 #menubar button { border: 0; background: none; padding: 0 9px; height: 26px; }
 #menubar button:hover, #menubar button.open { background: var(--bg-4); }
@@ -196,6 +195,11 @@ input[type=color] { width: 34px; height: 20px; padding: 0; border: 1px solid var
 /* ---------- export page ---------- */
 #exportView { flex: 1; display: flex; min-height: 0; gap: 4px; padding: 3px; } .ex-l, .ex-r { background: var(--bg-2); padding: 8px 18px; overflow-y: auto; } .ex-l { width: 420px; display: flex; flex-direction: column; gap: 11px; flex-shrink: 0; } .ex-l h4 { margin: 4px 0 -4px; border-top: 1px solid var(--track-line); padding-top: 10px; } .ex-r { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; } .ex-pv { flex: 1; min-height: 120px; background: var(--view); display: grid; place-items: center; overflow: hidden; position: relative; } .ex-pv img { position: absolute; width: 100%; height: 100%; object-fit: contain; } #xSeek { width: 100%; } .ex-sum { display: flex; gap: 50px; } .ex-sum div { display: flex; gap: 12px; line-height: 1.5; } .ex-sum span { color: var(--fg-2); } .ex-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 6px 0; } #xProg { display: flex; flex-direction: column; gap: 6px; }
 .progress { height: 6px; background: var(--bg-4); border-radius: 3px; overflow: hidden; } .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+#exDlg { width: 480px; max-width: 92vw; padding: 24px 26px 20px; background: var(--bg-2); color: var(--fg); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: var(--shadow); outline: 0; } #exDlg::backdrop { background: rgba(0,0,0,.66); }
+#exDlg h3 { margin: 0; font-size: 16px; } .x-file { margin-top: 4px; color: var(--fg-2); word-break: break-all; } #xPct { margin: 20px 0 8px; font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.x-info { display: flex; justify-content: space-between; gap: 12px; min-height: 17px; margin-top: 9px; color: var(--fg-2); font-variant-numeric: tabular-nums; } #xNote { margin-top: 16px; color: var(--fg-3); line-height: 1.45; } #xNote.warn { color: var(--danger); } .x-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; } #exDlg details { margin-top: 14px; } #exDlg .log { max-height: 200px; overflow: auto; }
+.x-ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 12px; color: #fff; background: #3fa34d; } .x-ic.bad { background: var(--danger); } .x-ic .ic { width: 22px; height: 22px; }
+.progress.wait > div { width: 30%; animation: xwait 1.2s ease-in-out infinite alternate; } @keyframes xwait { from { margin-left: 0; } to { margin-left: 70%; } }
 #status { display: flex; justify-content: space-between; height: 21px; align-items: center; padding: 0 10px; background: var(--bg-2); color: var(--fg-3); font-size: 11px; flex-shrink: 0; white-space: nowrap; overflow: hidden; }
 
 /* ---------- dialogs, menus, toasts ---------- */

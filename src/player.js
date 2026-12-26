@@ -17,6 +17,7 @@ const Player = {
   stopAt: null,
   zoom: 'fit', panX: 0, panY: 0,
   textCache: {},
+  peek: null, // { id, t, solo }: while an edge is trimmed the preview shows this moment, the playhead stays where it is
 
   init() {
     this.canvas = document.getElementById('previewCanvas');
@@ -253,11 +254,11 @@ const Player = {
 
   // keep media elements in sync with the timeline
   sync(playing) {
-    const t = this.time, ext = extMap();
+    const pk = this.peek, t = pk ? pk.t : this.time, ext = extMap();
     this.syncBuses();
-    const pre = !playing && Timeline.drag && Timeline.drag.type === 'scrub' ? 0 : 1.5; // while scrubbing only the visible clips are decoded
+    const pre = pk ? 0 : !playing && Timeline.drag && Timeline.drag.type === 'scrub' ? 0 : 1.5; // while scrubbing only the visible clips are decoded
     for (const clip of Store.project.clips) {
-      if (isStill(clip)) continue;
+      if (isStill(clip) || (pk && pk.solo && pk.id !== clip.id)) continue;
       const x = ext[clip.id] || NO_EXT;
       const s = clip.start - x.l, end = clipEnd(clip) + x.r;
       if (t < s - pre || t >= end + 0.2) { const r = this.els[clip.id]; if (r && !r.el.paused) r.el.pause(); continue; }
@@ -266,7 +267,7 @@ const Player = {
       const rec = this.elFor(clip);
       if (!rec) continue;
       const el = rec.el;
-      const active = t >= s && t < end && clip.enabled !== false;
+      const active = t >= s && t < end && (clip.enabled !== false || !!pk);
       if (clip.kind === 'audio') {
         this.connectAudio(rec, clip);
         const g = active && !clip.muted && !clip.reverse && this.shuttle === 1 && playing ? this.clipGain(clip, t) : 0;
@@ -302,7 +303,15 @@ const Player = {
 
   // ---------- rendering
   render() {
-    const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height, P = Store.project, t = this.time + 1e-4;
+    const ctx = this.ctx, W = this.canvas.width, H = this.canvas.height, P = Store.project, pk = this.peek, t = (pk ? pk.t : this.time) + 1e-4;
+    const solo = pk && pk.solo && Store.getClip(pk.id);
+    if (solo) { // only the trimmed clip, without fades and transitions, so its edge frame is always visible
+      if (!this.frameOf(solo)) return; // not decoded yet: keep the last picture instead of flashing black
+      ctx.fillStyle = P.settings.bg || '#000'; ctx.fillRect(0, 0, W, H);
+      this.drawClip(ctx, solo, t, W, H, 1, true);
+      if (window.Overlay && Overlay.ready) Overlay.draw();
+      return;
+    }
     ctx.save();
     ctx.fillStyle = P.settings.bg || '#000';
     ctx.fillRect(0, 0, W, H);
@@ -369,10 +378,15 @@ const Player = {
     return { w: sw * b, h: sh * b, native: 1 / b };
   },
 
-  drawClip(ctx, clip, t, W, H, mul = 1) {
-    if (clip.enabled === false) return;
+  frameOf(clip) { // current picture of a footage clip
+    const rec = this.elFor(clip);
+    return !rec ? null : rec.el.readyState >= 2 && !rec.el.seeking && rec.el.videoWidth ? rec.el : rec.frameOk ? rec.frame : null;
+  },
+
+  drawClip(ctx, clip, t, W, H, mul = 1, solo = false) {
+    if (clip.enabled === false && !solo) return;
     const lt = t - clip.start, q = W / Store.project.settings.width;
-    const alpha = this.clipAlpha(clip, t) * mul;
+    const alpha = solo ? 1 : this.clipAlpha(clip, t) * mul;
     if (alpha <= 0) return;
     const steps = fxSteps(clip, lt);
     if (clip.kind === 'adjust') {
@@ -386,17 +400,13 @@ const Player = {
     let src;
     if (isGraphic(clip)) src = this.graphic(clip, q * clamp(sc, 0.25, 4));
     else if (clip.kind === 'image') src = MediaLib.cache[clip.mediaId]?.img;
-    else {
-      const rec = this.elFor(clip);
-      if (!rec) return;
-      src = rec.el.readyState >= 2 && !rec.el.seeking && rec.el.videoWidth ? rec.el : rec.frameOk ? rec.frame : null;
-    }
+    else src = this.frameOf(clip);
     if (!src) return;
     const dw = size.w * sc * q, dh = size.h * sc * q, tf = clip.transform;
     if (steps.length) { const k = Math.min(1, 2048 / Math.max(dw, dh, 1)); src = GLFX.run(src, dw * k, dh * k, steps, q * sc * k); }
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (clip.blend && clip.blend !== 'normal') ctx.globalCompositeOperation = BLEND[clip.blend][4] || clip.blend;
+    if (!solo && clip.blend && clip.blend !== 'normal') ctx.globalCompositeOperation = BLEND[clip.blend][4] || clip.blend;
     ctx.translate(W / 2 + valAt(clip, 'transform.x', lt) * W, H / 2 + valAt(clip, 'transform.y', lt) * H);
     const rot = valAt(clip, 'transform.rotation', lt);
     if (rot) ctx.rotate(rot * Math.PI / 180);

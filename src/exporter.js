@@ -36,6 +36,10 @@ function kfExpr(c, path, T, f = (v) => v) {
   return `if(lt(${T},${n6(k[0].t)}),${V(k[0])},${e})`;
 }
 
+// Times in a project are rounded to 5 decimals, so a cut can sit a hair before or after its frame. The export counts in whole
+// frames: a clip is visible from the first frame at or after its start (the same as in the preview).
+const frameAt = (sec, fps) => Math.ceil(sec * fps - 0.01) + 0;
+
 const Exporter = {
   // A short sequence is one FFmpeg process. A longer one is rendered in parts: every process opens only a few clips,
   // the raw pictures go one after another into a single encoder, and the sound is mixed in groups of clips beforehand.
@@ -46,7 +50,7 @@ const Exporter = {
     const inR = (c) => { const x = ext[c.id] || NO_EXT; return c.enabled !== false && c.start - x.l < re && clipEnd(c) + x.r > rs; };
     const vt = new Set(P.tracks.filter(x => x.type === 'video' && !x.hidden).map(x => x.id));
     const V = fmt.video ? P.clips.filter(c => vt.has(c.trackId) && inR(c)) : [], A = fmt.noAudio ? [] : P.clips.filter(c => c.kind === 'audio' && !c.muted && Store.audible(Store.getTrack(c.trackId)) && inR(c));
-    if (V.length <= this.MAX_V && A.length <= this.MAX_A) { const j = await this.build(opts); return window.api.runFfmpeg({ id, args: j.args, duration: j.duration }); }
+    if (V.length <= this.MAX_V && A.length <= this.MAX_A) { const j = await this.build(opts); return window.api.runFfmpeg({ id, args: j.args, duration: j.duration, output: opts.output }); }
 
     // sound: groups of clips next to each other in time, each a temporary file placed at its start
     A.sort((a, b) => a.start - b.start);
@@ -58,10 +62,10 @@ const Exporter = {
       audio.push({ args: (await this.build({ ...opts, stage: 'audio', clips: new Set(g.map(c => c.id)), rangeStart: a, rangeEnd: b, output: out })).args }); files.push({ file: out, at: a - rs });
     }
     // picture: cut at clip edges, on whole frames
-    const video = [], total = Math.max(1, Math.round((re - rs) * FPS));
+    const video = [], total = Math.max(1, frameAt(re - rs, FPS));
     if (fmt.video) {
       const spans = V.map(c => { const x = ext[c.id] || NO_EXT; return [Math.floor((c.start - x.l - rs) * FPS + 1e-3), Math.ceil((clipEnd(c) + x.r - rs) * FPS - 1e-3)]; });
-      const edges = [...new Set(V.flatMap(c => [c.start, clipEnd(c)]).map(x => Math.round((x - rs) * FPS)).filter(f => f > 0 && f < total)), total].sort((a, b) => a - b);
+      const edges = [...new Set(V.flatMap(c => [c.start, clipEnd(c)]).map(x => frameAt(x - rs, FPS)).filter(f => f > 0 && f < total)), total].sort((a, b) => a - b);
       let from = 0;
       for (let i = 0; i < edges.length; i++) {
         const nx = edges[i + 1];
@@ -81,7 +85,7 @@ const Exporter = {
     if (opts.height && opts.height !== PH) { EH = even(opts.height); EW = even(PW * opts.height / PH); }
     const FPS = opts.fps || P.settings.fps, k = EW / PW;
     const rs = opts.rangeStart || 0, re = opts.rangeEnd || Store.duration();
-    const outDur = re - rs;
+    const outDur = re - rs, F = (x) => frameAt(x - rs, FPS), at = (f) => rs + f / FPS, outFrames = Math.max(1, opts.frames || frameAt(outDur, FPS));
     if (outDur <= 0) throw new Error('empty range');
     const inputs = [], graph = [], ext = extMap();
     let nl = 0; const lab = (p) => `[${p}${nl++}]`;
@@ -127,10 +131,10 @@ const Exporter = {
 
     // one clip between timeline times t0..t1 as a stream starting at 0; returns its label and position expressions
     const clipStream = async (c, t0, t1, rgb = false) => {
-      const dur = t1 - t0, off = t0 - c.start, T = `(t+${n6(off)})`, f = [];
+      const dur = t1 - t0, frames = Math.round(dur * FPS), off = t0 - c.start, T = `(t+${n6(off)})`, f = [];
       let W0, H0, src, natural, hasAlpha = false, matrix = null;
       const scaleKfd = hasKf(c, 'transform.scale'), maxS = scaleKfd ? Math.max(...c.kf['transform.scale'].map(x => x.v)) : c.transform.scale;
-      const still = () => { f.push(`trim=duration=${n6(dur)}`, 'setpts=PTS-STARTPTS'); };
+      const still = () => { f.push(`trim=end_frame=${frames}`, 'setpts=PTS-STARTPTS'); };
       if (isGraphic(c)) {
         const g = graphicSize(c), cv = renderGraphic(c, k * maxS);
         const png = await window.api.tempPath('txt', 'png');
@@ -147,14 +151,14 @@ const Exporter = {
           let a = Player.srcTime(c, t0), z = Player.srcTime(c, t1); if (a > z) [a, z] = [z, a];
           const ca = clamp(a, 0, m.duration), cz = clamp(z, 0, m.duration), head = (ca - a) / c.speed, tail = (z - cz) / c.speed;
           if (cz - ca < 0.001) return null;
-          src = addIn(['-ss', n6(ca), '-t', n6(cz - ca + 0.05), '-i', m.path]);
-          f.push(`trim=duration=${n6(cz - ca)}`, ...(c.reverse ? ['setpts=PTS-STARTPTS'] : [])); // keep a late first frame late, so sound stays in sync
-          if (c.reverse) f.push('reverse', 'setpts=PTS-STARTPTS');
-          if (c.speed !== 1) f.push(`setpts=PTS/${n6(c.speed)}`);
-          f.push(`fps=${FPS}:start_time=0`);
+          // read a little earlier: the frame visible at the cut may have started before it
+          const lead = c.reverse ? 0 : Math.min(ca, 0.5);
+          src = addIn(['-ss', n6(ca - lead), '-t', n6(cz - ca + lead + 0.05), '-i', m.path]);
+          if (c.reverse) { f.push(`trim=duration=${n6(cz - ca)}`, 'setpts=PTS-STARTPTS', 'reverse', 'setpts=PTS-STARTPTS'); if (c.speed !== 1) f.push(`setpts=PTS/${n6(c.speed)}`); f.push(`fps=${FPS}:start_time=0`); }
+          else f.push(`setpts=(PTS-${n6(lead + 0.002)}/TB)/${n6(c.speed)}`, `fps=${FPS}:start_time=0:round=up`); // each frame shows from its own time on, as in the preview; 2 ms absorb rounding
           const s0 = c.reverse ? tail : head;
           // a transition longer than the spare footage repeats the edge frame; one spare frame hides rounding gaps
-          f.push(`tpad=start_mode=clone:start_duration=${n6(s0)}:stop_mode=clone:stop_duration=${n6((c.reverse ? head : tail) + 2 / FPS)}`, `trim=duration=${n6(dur)}`, 'setpts=PTS-STARTPTS');
+          f.push(`tpad=start_mode=clone:start_duration=${n6(s0)}:stop_mode=clone:stop_duration=${n6((c.reverse ? head : tail) + 2 / FPS)}`, `trim=end_frame=${frames}`, 'setpts=PTS-STARTPTS');
           hasAlpha = /alpha|yuva|rgba/.test(m.pixFmt || '');
         }
       }
@@ -198,7 +202,7 @@ const Exporter = {
       const base = `color=c=${bg}:s=${EW}x${EH}:r=${FPS}:d=${n6(t1 - t0)},format=rgba`;
       if (!s) { graph.push(`${base}${o}`); return o; }
       const p = s.pos(t0 - c.start);
-      graph.push(`${base}${b}`, `${b}${s.out}overlay=x='${p.x}':y='${p.y}':format=rgb:eof_action=pass,format=rgba${o}`);
+      graph.push(`${base}${b}`, `${b}${s.out}overlay=x='${p.x}':y='${p.y}':format=rgb:eof_action=repeat,format=rgba${o}`);
       return o;
     };
 
@@ -211,7 +215,8 @@ const Exporter = {
     } else if (fmt.video && stage !== 'audio') {
       let base = lab('b');
       graph.push(`color=c=${P.settings.bg.replace('#', '0x')}:s=${EW}x${EH}:r=${FPS}:d=${n6(outDur + 0.05)},${YUV},format=yuv420p${base}`);
-      const put = (layer, x, y, a, b) => { const o = lab('b'); graph.push(`${layer}setpts=PTS-STARTPTS+${n6(a - rs)}/TB[s${nl}]`, `${base}[s${nl}]overlay=x='${x}':y='${y}':eof_action=pass:enable='gte(t+0.0001,${n6(a - rs)})*lt(t+0.0001,${n6(b - rs)})'${o}`); nl++; base = o; };
+      const shift = (f) => `setpts='round(PTS-STARTPTS+${n6(f / FPS)}/TB)'`, on = (fa, fb) => `gte(t,${n6((fa - 0.5) / FPS)})*lt(t,${n6((fb - 0.5) / FPS)})`; // layer placed at frame fa, visible in frames fa..fb-1
+      const put = (layer, x, y, fa, fb) => { const o = lab('b'); graph.push(`${layer}${shift(fa)}[s${nl}]`, `${base}[s${nl}]overlay=x='${x}':y='${y}':eof_action=repeat:enable='${on(fa, fb)}'${o}`); nl++; base = o; };
       for (const tr of [...P.tracks].reverse()) {
         if (tr.type !== 'video' || tr.hidden) continue;
         const wins = P.transitions.filter(tx => tx.trackId === tr.id).map(tx => ({ tx, w: transWindow(tx) })).filter(o => o.w);
@@ -220,32 +225,35 @@ const Exporter = {
           let a = c.start, b = clipEnd(c);
           for (const { w } of wins) { if (w.b === c) a = Math.max(a, w.e); if (w.a === c) b = Math.min(b, w.s); }
           a = Math.max(a, rs); b = Math.min(b, re);
-          if (b - a < 0.5 / FPS) continue;
+          const fa = F(a), fb = Math.min(F(b), outFrames);
+          if (fb <= fa) continue;
+          a = at(fa); b = at(fb);
           if (c.kind === 'adjust') {
-            const f = await stepFilters(c, k, EW, EH, 0, 0, `gte(t+0.0001,${n6(a - rs)})*lt(t+0.0001,${n6(b - rs)})`, false);
+            const f = await stepFilters(c, k, EW, EH, 0, 0, on(fa, fb), false);
             if (f.length) { const o = lab('b'); graph.push(`${base}scale=in_color_matrix=bt709:in_range=tv,format=gbrp,${f.join(',')},${YUV},format=yuv420p${o}`); base = o; }
             continue;
           }
           if (c.blend && c.blend !== 'normal') {
             const bm = BLEND[c.blend], l = await fullFrame(c, a, b, bm[3]), x = lab('x'), y = lab('x'), o = lab('b');
-            graph.push(`${l}format=gbrp,setpts=PTS-STARTPTS+${n6(a - rs)}/TB${x}`, `${base}scale=in_color_matrix=bt709:in_range=tv,format=gbrp${y}`, `${y}${x}blend=all_mode=${bm[2]}:enable='gte(t+0.0001,${n6(a - rs)})*lt(t+0.0001,${n6(b - rs)})',${YUV},format=yuv420p${o}`);
+            graph.push(`${l}format=gbrp,${shift(fa)}${x}`, `${base}scale=in_color_matrix=bt709:in_range=tv,format=gbrp${y}`, `${y}${x}blend=all_mode=${bm[2]}:enable='${on(fa, fb)}',${YUV},format=yuv420p${o}`);
             base = o; continue;
           }
           const s = await clipStream(c, a, b);
-          if (s) { const p = s.pos(rs - c.start); put(s.out, p.x, p.y, a, b); }
+          if (s) { const p = s.pos(rs - c.start); put(s.out, p.x, p.y, fa, fb); }
         }
         for (const { tx, w } of wins) {
           if (w.e <= rs || w.s >= re) continue;
-          const d = w.e - w.s, A = await fullFrame(w.a, w.s, w.e), B = await fullFrame(w.b, w.s, w.e), o = lab('t');
-          graph.push(`${A}settb=AVTB,fps=${FPS}[xa${nl}]`, `${B}settb=AVTB,fps=${FPS}[xb${nl}]`, `[xa${nl}][xb${nl}]xfade=transition=${TRANS[tx.type].xf}:duration=${n6(d)}:offset=0,${w.s < rs ? `trim=start=${n6(rs - w.s)},setpts=PTS-STARTPTS,` : ''}${YUV},format=yuva420p${o}`);
+          const f0 = F(w.s), f1 = F(w.e), t0 = at(f0), t1 = at(f1), d = t1 - t0; if (f1 <= f0) continue;
+          const A = await fullFrame(w.a, t0, t1), B = await fullFrame(w.b, t0, t1), o = lab('t');
+          graph.push(`${A}settb=AVTB,fps=${FPS}[xa${nl}]`, `${B}settb=AVTB,fps=${FPS}[xb${nl}]`, `[xa${nl}][xb${nl}]xfade=transition=${TRANS[tx.type].xf}:duration=${n6(d)}:offset=0,${f0 < 0 ? `trim=start_frame=${-f0},setpts=PTS-STARTPTS,` : ''}${YUV},format=yuva420p${o}`);
           nl++;
-          put(o, '0', '0', Math.max(w.s, rs), Math.min(w.e, re));
+          put(o, '0', '0', Math.max(f0, 0), Math.min(f1, outFrames));
         }
       }
       vOut = lab('v');
-      if (stage === 'video') graph.push(`${base}trim=duration=${n6(outDur)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1,format=${pix}${vOut}`); // always enough frames for the exact count below
+      if (stage === 'video') graph.push(`${base}trim=end_frame=${outFrames},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=1,format=${pix}${vOut}`); // always enough frames for the exact count below
       else if (opts.format === 'gif') gif(base, vOut);
-      else graph.push(`${base}trim=duration=${n6(outDur)},setpts=PTS-STARTPTS,format=${pix}${vOut}`);
+      else graph.push(`${base}trim=end_frame=${outFrames},setpts=PTS-STARTPTS,format=${pix}${vOut}`);
     }
 
     // ---------- audio

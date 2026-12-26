@@ -460,6 +460,7 @@ const Timeline = {
   begin(d) { // first real movement of a drag
     if (d.started) return;
     d.started = true;
+    if (d.type === 'trim') Player.pause();
     Store.checkpoint({ move: L('Przesuń', 'Move'), trim: { trim: L('Przytnij', 'Trim'), ripple: 'Ripple', roll: 'Roll', rate: L('Rozciągnij prędkość', 'Rate Stretch') }[d.mode], slip: 'Slip', slide: 'Slide', band: L('Linia wartości', 'Rubber band'), trans: L('Czas przejścia', 'Transition duration'), marker: L('Przesuń znacznik', 'Move marker') }[d.type]);
     if (d.alt) { // Alt-drag leaves the original in place
       const cp = Edit.copies(d.ids.map(id => Store.getClip(id)));
@@ -542,8 +543,13 @@ const Timeline = {
       for (const q of nb) { mv = Math.max(mv, q.prev ? -(clipDur(q.prev) - f) : q.lp - q.x.start); mv = Math.min(mv, q.prev ? mediaRoom(q.prev).r : Infinity, q.next ? clipDur(q.next) - f : q.ln - clipEnd(q.x)); if (q.next) mv = Math.max(mv, -mediaRoom(q.next).l); }
       for (const q of nb) { if (q.prev) trimClipEnd(q.prev, clipEnd(q.prev) + mv); if (q.next) trimClipStart(q.next, q.next.start + mv); q.x.start = r5(q.x.start + mv); }
       this.showSnap(s && s.at); this.showTip(e, this.sign(mv));
-    } else this.doTrim(d, e, c, list, dt, off);
+    } else { this.doTrim(d, e, c, list, dt, off); this.peekEdge(d, c, list); }
     this.live();
+  },
+  // the preview follows the edge being trimmed: the first or the last frame that stays
+  peekEdge(d, c, list) {
+    const v = c.kind === 'video' ? c : list.find(x => x.kind === 'video') || c;
+    Player.peek = { id: v.id, t: d.edge === 'l' ? v.start : Math.max(v.start, clipEnd(v) - frameDur()), solo: v.kind === 'video' };
   },
   doTrim(d, e, c, list, dt, off) {
     const L0 = d.edge === 'l', at0 = L0 ? c.start : clipEnd(c), f = frameDur(), s = this.snapDelta([at0 + dt], d.pts, off);
@@ -580,7 +586,7 @@ const Timeline = {
 
   onUp(e) {
     const d = this.drag; if (!d) return;
-    this.drag = null; this.showSnap(null); this.showTip(e, null); document.body.classList.remove('ins-cursor');
+    this.drag = null; Player.peek = null; this.showSnap(null); this.showTip(e, null); document.body.classList.remove('ins-cursor');
     if (d.type === 'marquee') { this.selBox.style.display = 'none'; if (d.moved) Store.emit('selection'); return; }
     if (d.type === 'scrub') return Player.sync(false); // now prepare the neighbouring clips
     if (d.type === 'hand') return;

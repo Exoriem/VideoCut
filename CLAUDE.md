@@ -16,7 +16,7 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - `src/` – zwykłe skrypty ze wspólnymi globalami, ładowane w kolejności z `index.html`:
   `icons.js`, `i18n.js` (PL/EN, `L('pl','en')`), `effects.js` (rejestr efektów, przejść i LUT dla podglądu i eksportu), `state.js` (Store, cofanie, klatki kluczowe, format projektu), `edit.js` (operacje montażowe), `media.js` (import, proxy, miniatury), `player.js` (podgląd i dźwięk), `overlay.js` (ramka w podglądzie), `timeline.js`, `cursors.js` (kursory narzędzi), `commands.js` (tabela komend: menu i skróty), `monitor.js` (Monitor źródła), `panels.js` (Projekt, Efekty, Historia, mikser, mierniki, Scopes), `inspector.js` (Kontrola efektów, Lumetri, grafika, dźwięk), `exporter.js` (filtry FFmpeg), `exportview.js` (strona eksportu), `start.js` (ekran startowy, ostatnie projekty), `app.js` (okna, układ, projekt).
 - `build/portable.nsi` – okno ładowania wersji przenośnej. `tools/use-portable-template.js` podmienia nim szablon electron-buildera przed budowaniem.
-- `tools/make-icon.js` – tworzy `build/icon.png` z `icon.svg`.
+- Ikona: `build/icon.svg` i `build/icon-small.svg` (do 24 px), gotowe pliki `build/icon.ico` i `build/icon.png`. Wspólne źródła ikon wszystkich programów i generator są w `MediaTools/ikony`.
 
 ## Zasady, o których łatwo zapomnieć
 
@@ -30,6 +30,9 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - Oś czasu trzyma w stronie tylko klipy w pobliżu widocznego fragmentu. `Timeline.clipEls[id]` może nie istnieć, więc położenie licz z danych klipu, a nie z elementu.
 - `Timeline.drawVisuals` rysuje klip ponownie tylko przy zmianie klucza. Nową rzecz widoczną na klipie dopisz do `key`.
 - Eksport uruchamiaj przez `Exporter.export`. Powyżej `MAX_V` klipów obrazu lub `MAX_A` dźwięku dzieli on pracę na części (`ffmpeg:parts`), bo jedno polecenie przekracza limit długości w Windowsie.
+- W czasie eksportu okno `#exDlg` (`dialog.showModal`) blokuje cały program. Komunikaty pokazuj wtedy przez `ExportView.note`, bo `toast` jest pod spodem.
+- Przy przycinaniu krawędzi podgląd pokazuje `Player.peek` zamiast `Player.time`. Wskaźnik czasu się nie rusza.
+- Czasy w projekcie są zaokrąglone do 5 miejsc, więc w eksporcie licz w klatkach (`frameAt`), a nie w sekundach. FFmpeg ucina ułamki klatek i na cięciach robią się czarne klatki.
 - Serwer mediów działa na 12 portach, bo Chromium dopuszcza 6 połączeń na port. Adres pliku bierz z `MediaLib.url`.
 - Zadania dla mediów (analiza, proxy, miniatury, fale dźwięku) idą przez kolejki `LIMIT` w `media.js`. Fale są zapisywane w `userData/peaks`.
 - Program działa w jednej instancji na folder danych. Wersja przenośna czeka z oknem ładowania na plik z `VC_READY_FILE`.

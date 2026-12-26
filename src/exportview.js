@@ -45,7 +45,6 @@ const ExportView = {
     <div class="ex-r"><h3>${L('Podgląd', 'Preview')}</h3><div class="ex-pv"><img id="xImg"></div>
       <input type="range" id="xSeek" min="0" max="${Store.duration()}" step="0.01" value="${Player.time}"><div class="field-row"><span class="tc" id="xTc">${fmtTC(Player.time)}</span><span class="grow"></span><label class="dim">${t('exp.range')}</label><select data-s="range" style="width:auto"><option value="all" ${o.range === 'all' ? 'selected' : ''}>${L('Cała sekwencja', 'Entire Source')}</option>${Store.range().set ? `<option value="io" ${o.range === 'io' ? 'selected' : ''}>${L('Od wejścia do wyjścia', 'Source In/Out')}</option>` : ''}</select></div>
       <div class="ex-sum"><div><b>${L('Źródło', 'Source')}</b><span>${escapeHtml(Store.seqName())}<br>${P.width}×${P.height}, ${P.fps} fps, ${fmtTC(Store.duration())}</span></div><div><b>${L('Wynik', 'Output')}</b><span>${fmtLabel(o.format)}<br>${f.video ? `${W}×${H}, ${+o.fps || P.fps} fps, ` : ''}${fmtTC(e - s)}</span></div></div>
-      <div id="xProg" class="hidden"><div id="xStat"></div><div class="progress"><div id="xBar"></div></div><span id="xPct" class="dim"></span></div>
       <div class="ex-foot"><button class="btn" id="xBack">${t('exp.cancel')}</button><button class="btn primary" id="xGo">${t('exp.start')}</button></div></div>`;
     const $ = (q) => el.querySelector(q), snap = () => { this.shot = Player.canvas.toDataURL('image/jpeg', 0.85); $('#xImg').src = this.shot; };
     snap();
@@ -56,7 +55,7 @@ const ExportView = {
     $('#xPre').onchange = (q) => { this.pre = q.target.value; if (this.pre) Object.assign(o, EXPORT_PRESETS[this.pre][2]); this.render(); };
     el.querySelectorAll('[data-s]').forEach(s2 => { s2.onchange = () => { const k = s2.dataset.s; o[k] = k === 'height' || k === 'fps' ? +s2.value : s2.value; if (k !== 'range') this.pre = ''; this.render(); }; });
     el.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { o[b.dataset.k] = b.dataset.v; this.pre = ''; this.render(); }; });
-    $('#xBack').onclick = () => { if (this.busy) window.api.cancelFfmpeg(this.busy); else this.close(); };
+    $('#xBack').onclick = () => this.close();
     $('#xGo').onclick = async () => {
       const file = (this.name.trim() || 'VideoCut').replace(/[\\/:*?"<>|]/g, '_') + '.' + f.ext; let out = this.dir + '\\' + file;
       if (Store.project.media.some(m => m.path && m.path.toLowerCase() === out.toLowerCase())) return toast(L('Ten plik jest używany w projekcie – wybierz inną nazwę', 'This file is used in the project – choose another name'), true);
@@ -64,19 +63,51 @@ const ExportView = {
       this.run(out);
     };
   },
+  // window over the whole program: while the export runs nothing else can be clicked, only Cancel
+  dialog() {
+    let d = document.getElementById('exDlg'); if (d) d.remove();
+    d = document.createElement('dialog'); d.id = 'exDlg'; document.body.appendChild(d);
+    d.addEventListener('cancel', (e) => { e.preventDefault(); if (!this.busy) d.remove(); });
+    for (const k of ['dragover', 'drop']) d.addEventListener(k, (e) => { e.preventDefault(); e.stopPropagation(); });
+    d.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
+    return d;
+  },
+  note(text) { const n = document.getElementById('xNote'); if (n) { n.textContent = text; n.classList.add('warn'); } },
+  cancel() { // repeated, because FFmpeg may not have started yet
+    const id = this.busy, b = document.getElementById('xStop'); if (!id || b.disabled) return;
+    b.disabled = true; document.getElementById('xHead').textContent = L('Anulowanie…', 'Cancelling…');
+    const go = () => { if (this.busy === id) { window.api.cancelFfmpeg(id); setTimeout(go, 200); } }; go();
+  },
   async run(out) {
-    const o = this.o, el = document.getElementById('exportView'), $ = (q) => el.querySelector(q), [s, e] = this.span(), id = this.busy = uid('exp'), t0 = Date.now();
+    const o = this.o, [s, e] = this.span(), id = this.busy = uid('exp'), t0 = Date.now(), d = this.dialog(), $ = (q) => d.querySelector(q), len = e - s, clock = (x) => fmtTime(x, 30, true);
     const { range, ...keep } = o; App.settings.export = keep; App.saveSettings();
-    el.querySelectorAll('input,select,.seg button,#xGo').forEach(x => { x.disabled = true; }); $('#xProg').classList.remove('hidden'); $('#xStat').textContent = t('exp.rendering');
-    App.onProgress = (d) => { if (d.id !== id) return; $('#xBar').style.width = d.progress * 100 + '%'; const q = (Date.now() - t0) / 1000; $('#xPct').textContent = (d.progress * 100).toFixed(1) + '%' + (d.progress > 0.02 ? ' · ~' + fmtTime(q / d.progress - q, 30, true) : ''); };
+    const name = escapeHtml(out.split('\\').pop());
+    d.innerHTML = `<h3 id="xHead">${L('Eksportowanie…', 'Exporting…')}</h3><div class="x-file" title="${escapeHtml(out)}">${name}</div>
+      <div id="xPct">${L('Przygotowanie…', 'Preparing…')}</div><div class="progress wait"><div id="xBar"></div></div>
+      <div class="x-info"><span id="xDone"></span><span id="xLeft"></span></div>
+      <div id="xNote">${L('Edycja jest zablokowana do końca eksportu. Okno możesz zminimalizować.', 'Editing is locked until the export ends. You can minimise the window.')}</div>
+      <div class="x-foot"><button class="btn" id="xStop">${L('Anuluj eksport', 'Cancel Export')}</button></div>`;
+    $('#xStop').onclick = () => this.cancel();
+    d.showModal(); window.api.taskProgress(0);
+    let p = 0;
+    const show = () => { // also once a second, so the clock keeps moving between reports
+      const q = (Date.now() - t0) / 1000;
+      if (p > 0) { $('#xPct').textContent = Math.floor(p * 100) + '%'; $('#xBar').style.width = p * 100 + '%'; $('.progress').classList.remove('wait'); }
+      $('#xDone').textContent = L('Upłynęło: ', 'Elapsed: ') + clock(q) + (p > 0 ? ' · ' + L('gotowe ', 'done ') + clock(p * len) + L(' z ', ' of ') + clock(len) : '');
+      $('#xLeft').textContent = p > 0.02 && q > 1 ? L('Pozostało ok. ', 'About ') + clock(q / p - q) + L('', ' left') : '';
+    };
+    show(); const timer = setInterval(show, 1000);
+    App.onProgress = (x) => { if (x.id !== id) return; p = x.progress; show(); window.api.taskProgress(p); };
     let res; try { res = await Exporter.export({ ...o, output: out, rangeStart: s, rangeEnd: e }, id); } catch (err) { res = { ok: false, error: String(err && err.stack || err) }; }
-    App.onProgress = null; this.busy = null;
-    el.querySelectorAll('input,select,.seg button,#xGo').forEach(x => { x.disabled = false; });
+    clearInterval(timer); App.onProgress = null; this.busy = null; window.api.taskProgress(-1);
+    if (res.cancelled) { d.remove(); toast(t('exp.cancelled')); return res; }
+    const ic = (k, c) => `<div class="x-ic ${c}">${icon(k)}</div>`;
     if (res.ok) {
-      $('#xBar').style.width = '100%'; $('#xPct').textContent = fmtTime((Date.now() - t0) / 1000, 30, true);
-      $('#xStat').innerHTML = `<span class="ok-text">${t('exp.done')}</span> <button class="btn sm" id="xShow">${t('exp.open')}</button> <button class="btn sm" id="xPlay">${t('exp.play')}</button>`;
-      $('#xShow').onclick = () => window.api.showItem(out); $('#xPlay').onclick = () => window.api.openPath(out); $('#xBack').textContent = t('set.close');
-    } else $('#xStat').innerHTML = res.cancelled ? t('exp.cancelled') : `<span class="err-text">${t('exp.failed')}</span><details><summary class="dim">${t('exp.details')}</summary><pre class="log">${escapeHtml(res.error || '')}</pre></details>`;
+      d.innerHTML = `${ic('check', 'ok')}<h3 id="xHead">${L('Eksport zakończony', 'Export Complete')}</h3><div class="x-file">${escapeHtml(out)}</div><div id="xNote">${L('Czas eksportu: ', 'Export time: ') + clock((Date.now() - t0) / 1000)}</div>
+        <div class="x-foot"><button class="btn" id="xShow">${t('exp.open')}</button><button class="btn" id="xPlay">${t('exp.play')}</button><button class="btn primary" id="xOk">${t('set.close')}</button></div>`;
+      $('#xShow').onclick = () => window.api.showItem(out); $('#xPlay').onclick = () => window.api.openPath(out);
+    } else d.innerHTML = `${ic('warning', 'bad')}<h3 id="xHead">${t('exp.failed')}</h3><div class="x-file">${name}</div><details><summary class="dim">${t('exp.details')}</summary><pre class="log">${escapeHtml(res.error || '')}</pre></details><div class="x-foot"><button class="btn primary" id="xOk">${t('set.close')}</button></div>`;
+    $('#xOk').onclick = () => d.remove(); $('#xOk').focus();
     return res;
   }
 };

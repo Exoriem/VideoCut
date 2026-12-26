@@ -1,6 +1,6 @@
 {
   "name": "videocut",
-  "version": "2.2.0",
+  "version": "2.3.1",
   "description": "VideoCut - szybki edytor wideo / fast video editor",
   "main": "main.js",
   "author": "VideoCut",
@@ -39,7 +39,7 @@
         "nsis",
         "portable"
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,

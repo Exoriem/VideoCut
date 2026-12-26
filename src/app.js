@@ -50,7 +50,7 @@ const App = {
 
     window.api.onProgress(d => this.onProgress && this.onProgress(d));
     window.api.onRequestClose(() => this.requestClose());
-    window.api.onOpenFile(f => this.openProject(f));
+    window.api.onOpenFile(f => ExportView.busy ? ExportView.note(L('Projekt otworzysz po zakończeniu eksportu.', 'You can open a project after the export ends.')) : this.openProject(f));
     if (!this.info.ffmpeg) toast(t('set.ffmpegMissing'), true);
     this.autosavePath = this.info.tempDir + '\\autosave.vcut';
     if (this.info.argvFile) this.openProject(this.info.argvFile).then(() => { if (!Store.filePath) Start.show(); });
@@ -114,7 +114,7 @@ const App = {
   buildTools() { const el = byId('tools'); el.innerHTML = ''; for (const [k, v] of Object.entries(TOOLS)) { const b = document.createElement('button'); b.className = 'tool'; b.dataset.tool = k; b.innerHTML = icon(v[3]); b.addEventListener('click', () => this.setTool(k)); el.appendChild(b); } },
   setTool(k) { Timeline.tool = k; const at = Cursors.last; Timeline.razorLine(null); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === k)); if (Timeline.tracksEl) { Timeline.tracksEl.dataset.tool = k; Timeline.tracksEl.style.cursor = Cursors.base(); for (const id in Timeline.clipEls) Timeline.clipEls[id].style.cursor = ''; if (at && at.target.isConnected) (at.target.closest('#tracks') ? Timeline : Overlay).onHover(at); Timeline.queueVisuals(); } },
   setFocus(name, frame) { this.focus = name; const f = frame || byId(PANEL_FRAME[name]); document.querySelectorAll('[data-frame]').forEach(x => x.classList.toggle('focused', x === f)); },
-  setMode(m) { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m)); },
+  setMode(m) { document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m)); byId('wsTabs').classList.toggle('hidden', m === 'export'); }, // workspaces rearrange the editing page only
 
   // ---------- panels and workspaces
   panels: { frSource: 'source', frProject: 'project' }, side: null,
@@ -327,7 +327,7 @@ const App = {
     setTimeout(() => { Timeline._fit = null; Timeline.zoomFit(); }, 50);
   },
   async confirmDiscard() { if (!Store.dirty) return true; const r = await window.api.confirm({ message: t('msg.unsaved'), buttons: [t('msg.save'), t('msg.dontSave'), t('msg.cancel')] }); return r === 0 ? await this.saveProject(false) : r === 1; },
-  async requestClose() { if (ExportView.busy) return toast(L('Trwa eksport – najpierw go anuluj', 'Export in progress – cancel it first'), true); if (await this.confirmDiscard()) { await window.api.writeText(this.autosavePath, ''); window.api.closeConfirmed(); } },
+  async requestClose() { if (ExportView.busy) return ExportView.note(L('Trwa eksport. Aby zamknąć program, najpierw go anuluj.', 'Export in progress. Cancel it before closing the program.')); if (await this.confirmDiscard()) { await window.api.writeText(this.autosavePath, ''); window.api.closeConfirmed(); } },
   autosave() { if (this.settings.autosave && Store.dirty && (Store.project.clips.length || Store.project.media.length)) window.api.writeText(this.autosavePath, JSON.stringify({ filePath: Store.filePath, project: { app: 'VideoCut', ...Store.project } })); },
 
   applyTheme() { const d = document.documentElement; d.dataset.theme = this.settings.theme; d.style.setProperty('--accent', this.settings.accent); d.lang = this.settings.lang; if (Timeline.ruler) { Timeline.drawRuler(); Timeline.queueVisuals(); } },

@@ -352,7 +352,7 @@ ipcMain.handle('ffmpeg:hw', async () => {
   for (const k of ['nvenc', 'qsv', 'amf']) if (await test('h264_' + k)) out.push(k);
   return (hwList = out);
 });
-ipcMain.handle('ffmpeg:run', (e, { id, args, duration }) => new Promise((resolve) => {
+ipcMain.handle('ffmpeg:run', (e, { id, args, duration, output }) => new Promise((resolve) => {
   if (!ffmpegPath) return resolve({ ok: false, error: 'FFmpeg not found' });
   const full = ['-hide_banner', '-y', '-progress', 'pipe:1', '-nostats', ...args];
   const p = spawn(ffmpegPath, full, { windowsHide: true });
@@ -372,9 +372,10 @@ ipcMain.handle('ffmpeg:run', (e, { id, args, duration }) => new Promise((resolve
   });
   p.stderr.on('data', (d) => { errLog += d.toString(); if (errLog.length > 20000) errLog = errLog.slice(-20000); });
   p.on('error', (err) => { jobs.delete(id); resolve({ ok: false, error: String(err) }); });
-  p.on('close', (code) => {
+  p.on('close', async (code) => {
     jobs.delete(id);
-    resolve({ ok: code === 0, cancelled, code, error: code === 0 ? null : errLog.slice(-3000) });
+    if (cancelled && output) await fs.promises.unlink(output).catch(() => {}); // no half-finished film
+    resolve({ ok: code === 0 && !cancelled, cancelled, code, error: code === 0 ? null : errLog.slice(-3000) });
   });
 }));
 // export in parts (see Exporter.export): sound groups first, then the picture parts piped in order into one encoder
@@ -419,6 +420,8 @@ ipcMain.handle('ffmpeg:parts', async (e, { id, audio, video, args, duration, tem
   }
   return { ok: !failed && !cancelled, cancelled, error: failed };
 });
+// export progress on the taskbar button; -1 = finished
+ipcMain.on('app:task-progress', (e, v) => { if (!win || win.isDestroyed()) return; win.setProgressBar(v); if (v < 0 && !win.isFocused()) win.flashFrame(true); });
 ipcMain.handle('ffmpeg:cancel', (e, id) => {
   const p = jobs.get(id);
   if (p && p.parts) { p.cancelled(); return true; }
