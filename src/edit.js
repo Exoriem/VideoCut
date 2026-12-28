@@ -179,7 +179,7 @@ const Edit = {
       c.speed = Math.round(speed * 1e6) / 1e6; scaleKf(c, f);
       const d = clipEnd(c) - oldEnd;
       if (ripple) { for (const o of Store.project.clips) if (o !== c && o.trackId === c.trackId && o.start >= oldEnd - EPS) o.start = r5(Math.max(0, o.start + d)); }
-      else if (next && clipEnd(c) > next.start) trimClipEnd(c, next.start); // like Premiere: a slowed clip never covers the next one
+      else if (next && clipEnd(c) > next.start) trimClipEnd(c, next.start); // a slowed clip never covers the next one
     }
   },
   peakOf(c) { // loudest sample of the used part of the clip

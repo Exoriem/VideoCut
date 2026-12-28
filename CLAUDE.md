@@ -14,7 +14,7 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 
 - `main.js` – okna, ekran ładowania, lokalny serwer mediów (127.0.0.1, token), ustawienia, FFmpeg. `preload.js` – `window.api`.
 - `src/` – zwykłe skrypty ze wspólnymi globalami, ładowane w kolejności z `index.html`:
-  `icons.js`, `i18n.js` (PL/EN, `L('pl','en')`), `effects.js` (rejestr efektów, przejść i LUT dla podglądu i eksportu), `state.js` (Store, cofanie, klatki kluczowe, format projektu), `edit.js` (operacje montażowe), `media.js` (import, proxy, miniatury), `player.js` (podgląd i dźwięk), `overlay.js` (ramka w podglądzie), `timeline.js`, `cursors.js` (kursory narzędzi), `commands.js` (tabela komend: menu i skróty), `monitor.js` (Monitor źródła), `panels.js` (Projekt, Efekty, Historia, mikser, mierniki, Scopes), `inspector.js` (Kontrola efektów, Lumetri, grafika, dźwięk), `exporter.js` (filtry FFmpeg), `exportview.js` (strona eksportu), `start.js` (ekran startowy, ostatnie projekty), `app.js` (okna, układ, projekt).
+  `icons.js`, `i18n.js` (PL/EN, `L('pl','en')`), `effects.js` (rejestr efektów, przejść i LUT dla podglądu i eksportu), `state.js` (Store, cofanie, klatki kluczowe, format projektu), `edit.js` (operacje montażowe), `media.js` (import, proxy, miniatury), `player.js` (podgląd i dźwięk), `overlay.js` (ramka w podglądzie), `timeline.js`, `cursors.js` (kursory narzędzi), `commands.js` (tabela komend: menu i skróty), `monitor.js` (Monitor źródła), `panels.js` (Projekt, Efekty, Historia, mikser, mierniki, wykresy koloru), `inspector.js` (Kontrola efektów, Panel koloru, Właściwości grafiki, Dźwięk podstawowy), `exporter.js` (filtry FFmpeg), `exportview.js` (strona eksportu), `start.js` (ekran startowy, ostatnie projekty), `app.js` (okna, układ, projekt).
 - `build/portable.nsi` – okno ładowania wersji przenośnej. `tools/use-portable-template.js` podmienia nim szablon electron-buildera przed budowaniem.
 - Ikona: `build/icon.svg` i `build/icon-small.svg` (do 24 px), gotowe pliki `build/icon.ico` i `build/icon.png`. Wspólne źródła ikon wszystkich programów i generator są w `MediaTools/ikony`.
 
@@ -23,7 +23,7 @@ W repozytorium nie ma projektów `.vcut`, filmów, `node_modules` ani `dist`.
 - `Store.checkpoint()` wywołuj PRZED zmianą. Cofanie podmienia obiekty klipów i ścieżek, więc po nim pobierz je od nowa (`Store.getClip`, `Store.getTrack`).
 - Zablokowanej ścieżki nie może zmienić żadna komenda (`isLocked(c)`).
 - Shift wyłącza przyciąganie na osi czasu i na podglądzie.
-- Układ, nazwy i skróty mają odpowiadać Premiere Pro. Nie używaj ikon ani znaków Adobe.
+- Układ i skróty mają być takie, do jakich przywykli montażyści. Nie używaj nazw, ikon ani znaków innych programów i firm: ani w programie, ani w opisach.
 - Nową komendę dopisz do `CMDS` w `commands.js`, efekt do `EFFECTS`, przejście do `TRANS`. Efekt musi wyglądać tak samo w podglądzie i w eksporcie.
 - Uwaga: napisy mają metodę `sub` (`'-'.sub`), więc typ elementu menu sprawdzaj przed `x.sub`.
 - Nowe napisy dodawaj w obu językach.

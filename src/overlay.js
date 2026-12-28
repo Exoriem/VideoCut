@@ -94,7 +94,7 @@ window.Overlay = {
       const b = this.bounds(c); if (!b) continue;
       const [lx, ly] = this.local(b, px, py);
       for (const h of this.handles(b)) if (Math.abs(lx - h.x) <= tol && Math.abs(ly - h.y) <= tol) return { c, b, handle: h };
-      // just outside a corner: rotate, like Premiere's Motion frame
+      // just outside a corner: rotate
       const ox = Math.abs(lx) - b.w / 2, oy = Math.abs(ly) - b.h / 2;
       if (ox > 0 && oy > 0 && ox < 22 / v.s && oy < 22 / v.s) return { c, b, rotate: true };
       if (Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2) return { c, b, body: true };

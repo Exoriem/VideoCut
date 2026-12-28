@@ -117,7 +117,7 @@ window.Panels = {
     const tr = (aud) => Object.entries(TRANS_CATS).map(([c, n]) => [c, L(...n), Object.keys(TRANS).filter(k => TRANS[k].cat === c && !!TRANS[k].audio === aud).map(k => ({ trans: k, name: transName(k) }))]).filter(x => x[2].length);
     const tree = [
       ['pre', L('Ustawienia gotowe', 'Presets'), Object.keys(FX_PRESETS).map(k => ({ preset: k, name: t('fx.' + k) }))],
-      ['look', L('Ustawienia Lumetri', 'Lumetri Presets'), Object.keys(LOOKS).filter(k => k !== 'none').map(k => ({ preset: 'look:' + k, name: L(...LOOKS[k]) }))],
+      ['look', L('Style koloru', 'Color Looks'), Object.keys(LOOKS).filter(k => k !== 'none').map(k => ({ preset: 'look:' + k, name: L(...LOOKS[k]) }))],
       ['afx', L('Efekty audio', 'Audio Effects'), fx(true)], ['atr', L('Przejścia audio', 'Audio Transitions'), tr(true)], ['vfx', L('Efekty wideo', 'Video Effects'), fx(false)], ['vtr', L('Przejścia wideo', 'Video Transitions'), tr(false)]
     ];
     const node = (parent, [id, name, kids]) => {

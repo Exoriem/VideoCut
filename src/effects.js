@@ -59,7 +59,7 @@ function sampleCube(L3, r, g, b) {
   return out;
 }
 
-// Lumetri looks (Creative tab)
+// color looks (Creative section)
 const LOOKS = {
   none: ['Brak', 'None'], tealOrange: ['Teal & Orange', 'Teal & Orange'], cinema: ['Kinowy', 'Cinematic'], warmFilm: ['Ciepły film', 'Warm Film'], coldBlue: ['Zimny błękit', 'Cold Blue'],
   bleach: ['Bleach bypass', 'Bleach Bypass'], matte: ['Matowy', 'Matte'], mono: ['Monochromatyczny', 'Monochrome'], vintage: ['Vintage', 'Vintage'], night: ['Noc', 'Day for Night']
@@ -77,7 +77,7 @@ const LOOK_FN = {
 };
 const FLAT_CURVE = () => [[0, 0], [1, 1]];
 
-function lumetriFn(p) {
+function gradeFn(p) {
   const ex = Math.pow(2, p.exposure), tp = p.temp / 100, ti = p.tint / 100, con = p.contrast >= 0 ? 1 + p.contrast / 100 : 1 + p.contrast / 140;
   const hl = p.highlights / 100, sh = p.shadows / 100, wh = p.whites / 100, bl = p.blacks / 100, sat = p.sat / 100, vib = p.vibrance / 100, fade = p.faded / 100, csat = p.csat / 100;
   const T = {}; for (const k of ['m', 'r', 'g', 'b']) { const c = p.curves[k]; T[k] = c.length === 2 && c[0][0] === 0 && c[0][1] === 0 && c[1][0] === 1 && c[1][1] === 1 ? null : curveTable(c); }
@@ -107,8 +107,8 @@ function lumetriFn(p) {
 const PR = (k, name, min, max, def, unit = '', x = {}) => ({ k, name, min, max, def, unit, step: (max - min) > 20 ? 1 : 0.1, ...x });
 const EFFECTS = {
   // ---------- colour
-  lumetri: {
-    cat: 'color', name: ['Lumetri Color', 'Lumetri Color'], panel: true,
+  grade: {
+    cat: 'color', name: ['Korektor koloru', 'Color Corrector'], panel: true,
     params: [
       PR('temp', ['Temperatura', 'Temperature'], -100, 100, 0), PR('tint', ['Zabarwienie', 'Tint'], -100, 100, 0), PR('sat', ['Nasycenie', 'Saturation'], 0, 200, 100),
       PR('exposure', ['Ekspozycja', 'Exposure'], -5, 5, 0), PR('contrast', ['Kontrast', 'Contrast'], -100, 100, 0), PR('highlights', ['Jasne partie', 'Highlights'], -100, 100, 0),
@@ -117,7 +117,7 @@ const EFFECTS = {
       PR('vibrance', ['Jaskrawość', 'Vibrance'], -100, 100, 0), PR('csat', ['Nasycenie', 'Saturation'], 0, 200, 100), PR('vignette', ['Winieta', 'Vignette'], 0, 100, 0)
     ],
     extra: () => ({ look: 'none', lut: '', curves: { m: FLAT_CURVE(), r: FLAT_CURVE(), g: FLAT_CURVE(), b: FLAT_CURVE() }, wShadow: [0, 0, 0], wMid: [0, 0, 0], wHigh: [0, 0, 0] }),
-    steps: (p) => [{ s: 'lut', fn: lumetriFn(p), key: 'lu' + JSON.stringify(p) + !!cubeCache[p.lut] }, p.sharpen && { s: 'sharpen', a: p.sharpen / 50 }, p.vignette && { s: 'vignette', angle: p.vignette / 100 * 1.25 }]
+    steps: (p) => [{ s: 'lut', fn: gradeFn(p), key: 'lu' + JSON.stringify(p) + !!cubeCache[p.lut] }, p.sharpen && { s: 'sharpen', a: p.sharpen / 50 }, p.vignette && { s: 'vignette', angle: p.vignette / 100 * 1.25 }]
   },
   basic: {
     cat: 'color', name: ['Korekcja szybka', 'Quick Correction'],
@@ -149,7 +149,7 @@ const EFFECTS = {
   flipH: { cat: 'transform', name: ['Odbicie poziome', 'Horizontal Flip'], params: [], steps: () => [{ s: 'flip', x: 1, y: 0 }] },
   flipV: { cat: 'transform', name: ['Odbicie pionowe', 'Vertical Flip'], params: [], steps: () => [{ s: 'flip', x: 0, y: 1 }] },
   key: {
-    cat: 'keying', name: ['Ultra Key (green screen)', 'Ultra Key'],
+    cat: 'keying', name: ['Kluczowanie koloru (green screen)', 'Color Key (green screen)'],
     params: [{ k: 'color', name: ['Kolor kluczowy', 'Key Color'], type: 'color', def: '#00d000', pick: true }, PR('sim', ['Tolerancja', 'Tolerance'], 1, 60, 14, '%'), PR('soft', ['Miękkość krawędzi', 'Soften'], 0, 50, 6, '%'), PR('spill', ['Usuwanie poświaty', 'Spill Suppression'], 0, 100, 50, '%')],
     steps: (p) => { const c = hexRgb(p.color), green = c[1] >= c[2], k = p.spill / 100; return [{ s: 'key', color: p.color, sim: p.sim / 100, soft: Math.max(0.001, p.soft / 100) }, k && { s: 'lut', key: 'spill' + green + k, fn: green ? (r, g, b) => [r, g > (r + b) / 2 ? g + ((r + b) / 2 - g) * k : g, b] : (r, g, b) => [r, g, b > (r + g) / 2 ? b + ((r + g) / 2 - b) * k : b] }]; }
   },

@@ -129,7 +129,8 @@ function createSplash() {
 function setSplash(pct) {
   splashPct = Math.max(splashPct, pct);
   if (!splash || splash.webContents.isLoading()) return;
-  const status = loadSettings().lang === 'en' ? 'Starting…' : 'Uruchamianie…';
+  const lang = loadSettings().lang || app.getLocale(); // the first start follows Windows
+  const status = /^pl/i.test(lang) ? 'Uruchamianie…' : 'Starting…';
   const set = { ver: app.getVersion(), status, pct: splashPct + '%' };
   splash.webContents.executeJavaScript(`{ const s = ${JSON.stringify(set)}; for (const id in s) document.getElementById(id).textContent = s[id]; document.getElementById('fill').style.width = s.pct; }`).catch(() => {});
 }
@@ -271,6 +272,7 @@ ipcMain.handle('fs:dataPath', (e, prefix, ext) => { const d = path.join(app.getP
 ipcMain.handle('fs:tempPath', (e, prefix, ext) => path.join(tempDir, `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`));
 ipcMain.handle('shell:showItem', (e, p) => shell.showItemInFolder(p));
 ipcMain.handle('shell:openAuthor', () => { if (!process.env.VC_TEST_SCRIPT) shell.openExternal(AUTHOR_URL); return AUTHOR_URL; });
+ipcMain.handle('shell:openRepo', () => { const url = AUTHOR_URL + '/VideoCut'; if (!process.env.VC_TEST_SCRIPT) shell.openExternal(url); return url; });
 ipcMain.handle('shell:openPath', (e, p) => shell.openPath(p));
 
 // ffprobe

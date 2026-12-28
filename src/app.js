@@ -6,9 +6,9 @@ const TEXT_PRESETS = {
   big: { size: 220, bold: true, font: 'Impact', outline: 6, color: '#ffd34d', shadow: true }
 };
 const LAYOUT = { srcW: 0.46, sideW: 330, prjW: 400, botH: 0.45 };
-const DEFAULT_SETTINGS = { v: 3, lang: 'pl', theme: 'dark', accent: '#2f7de1', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', projectDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
-const WS_DEF = { editing: { source: 'source', project: 'project', side: null }, color: { source: 'scopes', project: 'project', side: 'lumetri' }, effects: { source: 'controls', project: 'effects', side: 'lumetri' }, audio: { source: 'mixer', project: 'project', side: 'sound' }, graphics: { source: 'controls', project: 'project', side: 'graphics' } };
-const PANEL_FRAME = { source: 'frSource', controls: 'frSource', mixer: 'frSource', scopes: 'frSource', program: 'frProgram', lumetri: 'frSide', graphics: 'frSide', sound: 'frSide', project: 'frProject', effects: 'frProject', markers: 'frProject', history: 'frProject', info: 'frProject', timeline: 'frTimeline' };
+const DEFAULT_SETTINGS = { v: 3, lang: /^pl/i.test(navigator.language) ? 'pl' : 'en', theme: 'dark', accent: '#2f7de1', previewQuality: 'half', thumbs: true, waveforms: true, bands: true, autosave: true, ffmpegDir: '', projectDir: '', exportDir: '', defaultImageDur: 5, transDur: 1, defVideoTrans: 'dissolve', defAudioTrans: 'constPower', monitorVol: 1, iconSize: 110, prjView: 'icon', workspace: 'editing', keys: {}, layout: { ...LAYOUT }, export: {} };
+const WS_DEF = { editing: { source: 'source', project: 'project', side: null }, color: { source: 'scopes', project: 'project', side: 'grade' }, effects: { source: 'controls', project: 'effects', side: 'grade' }, audio: { source: 'mixer', project: 'project', side: 'sound' }, graphics: { source: 'controls', project: 'project', side: 'graphics' } };
+const PANEL_FRAME = { source: 'frSource', controls: 'frSource', mixer: 'frSource', scopes: 'frSource', program: 'frProgram', grade: 'frSide', graphics: 'frSide', sound: 'frSide', project: 'frProject', effects: 'frProject', markers: 'frProject', history: 'frProject', info: 'frProject', timeline: 'frTimeline' };
 const byId = (id) => document.getElementById(id);
 
 const App = {
@@ -55,16 +55,20 @@ const App = {
     window.api.onOpenFile(f => ExportView.busy ? ExportView.note(L('Projekt otworzysz po zakończeniu eksportu.', 'You can open a project after the export ends.')) : this.openProject(f));
     if (!this.info.ffmpeg) toast(t('set.ffmpegMissing'), true);
     this.autosavePath = this.info.tempDir + '\\autosave.vcut';
-    if (this.info.argvFile) this.openProject(this.info.argvFile).then(() => { if (!Store.filePath) Start.show(); });
-    else Start.show();
-    if (!this.info.argvFile && await window.api.exists(this.autosavePath)) {
-      const txt = await window.api.readText(this.autosavePath);
-      if (txt && txt.length > 10) {
-        const r = await window.api.confirm({ message: t('msg.recover'), buttons: [t('msg.recoverYes'), t('msg.recoverNo')] });
-        if (r === 0) { try { const j = JSON.parse(txt); this.loadProjectData(j.project, j.filePath); Store.setDirty(true); } catch {} } else window.api.writeText(this.autosavePath, '');
-      }
-    }
+    const file = this.info.argvFile, copy = await this.readAutosave();
+    if (!file || copy) Start.show();
+    // The copy is offered before a double-clicked project opens, because the next autosave would overwrite it.
+    const restored = copy && await this.recover(copy);
+    if (file && !(restored && copy.filePath && copy.filePath.toLowerCase() === file.toLowerCase())) { await this.openProject(file); if (!Store.filePath && !restored) Start.show(); }
     setInterval(() => this.autosave(), 120000);
+  },
+  async readAutosave() { try { const j = JSON.parse(await window.api.readText(this.autosavePath)); return j && j.project ? j : null; } catch { return null; } }, // missing, empty or damaged
+  async recover(j) {
+    const name = j.filePath ? j.filePath.split(/[\\/]/).pop() : L('projekt bez nazwy (jeszcze nie zapisany)', 'untitled project (never saved)');
+    await window.api.ready(); // the question needs the main window; until now only the loading screen is visible
+    const r = await window.api.confirm({ message: t('msg.recover'), detail: L('Projekt: ', 'Project: ') + name, buttons: [t('msg.recoverYes'), t('msg.recoverNo')] });
+    if (r !== 0) { await window.api.writeText(this.autosavePath, ''); return false; }
+    try { this.loadProjectData(j.project, j.filePath); Store.setDirty(true); return true; } catch (e) { toast('Error: ' + e.message, true); return false; }
   },
 
   // ---------------------------------------------------------------- interface
@@ -278,7 +282,7 @@ const App = {
   textCss(p) { return "font-family:'" + (p.font || 'Segoe UI') + "';font-weight:" + (p.bold ? 700 : 400) + ';font-size:' + Math.max(11, Math.min(26, p.size / 7)) + 'px;color:' + (p.color || '#fff') + ';' + (p.bgOn ? 'background:' + p.bg + ';padding:3px 8px;border-radius:4px;' : '') + (p.outline ? '-webkit-text-stroke:1px #000;' : ''); },
   addEffect(type, preset, clips) {
     const aud = type && !!EFFECTS[type].audio, all = clips || Store.selectedClips(), pool = clips ? [...new Set(all.flatMap(c => Store.linked(c)))] : all, l = pool.filter(c => (c.kind === 'audio') === !!aud && !Store.isLocked(c)); if (!l.length) return toast(all.length ? L('Ten efekt nie pasuje do zaznaczonego klipu', 'This effect does not fit the selected clip') : t('msg.selectClip'));
-    Store.checkpoint(type ? fxName(type) : L('Ustawienie gotowe', 'Preset')); for (const c of l) c.effects.push(...(type ? [makeEffect(type)] : preset.startsWith('look:') ? [makeEffect('lumetri', { look: preset.slice(5) })] : legacyFx(FX_PRESETS[preset]))); Store.changed(); Store.select(l.map(c => c.id)); this.showPanel('controls');
+    Store.checkpoint(type ? fxName(type) : L('Ustawienie gotowe', 'Preset')); for (const c of l) c.effects.push(...(type ? [makeEffect(type)] : preset.startsWith('look:') ? [makeEffect('grade', { look: preset.slice(5) })] : legacyFx(FX_PRESETS[preset]))); Store.changed(); Store.select(l.map(c => c.id)); this.showPanel('controls');
   },
   async freezeFrame(insert) {
     const x = fq(Player.time), hit = (c) => c.kind === 'video' && x >= c.start - EPS && x < clipEnd(c) - EPS && !Store.isLocked(c), c0 = Store.selectedClips().find(hit) || Store.project.tracks.flatMap(tr => Store.clipsOnTrack(tr.id)).find(hit); if (!c0) return toast(t('msg.selectClip'));
@@ -309,7 +313,7 @@ const App = {
   drawPrgMarks() { const d = Store.duration() || 1, R = Store.range(), io = byId('prgIO'), pc = (v) => clamp(v / d, 0, 1) * 100 + '%'; io.classList.toggle('set', R.set); io.style.left = R.set ? pc(R.s) : 0; io.style.width = R.set ? clamp((R.e - R.s) / d, 0, 1) * 100 + '%' : '100%'; byId('prgMarks').innerHTML = Store.project.markers.map(m => '<i style="left:' + pc(m.t) + ';background:' + (m.color || '#4cc26b') + '"></i>').join(''); this.updateTime(); },
   updatePlayBtn() { byId('playBtn').innerHTML = icon(Player.playing ? 'pause' : 'play'); },
   updateTitle() { const n = Store.filePath ? Store.filePath.split(/[\\/]/).pop().replace(/\.vcut$/i, '') : t('app.untitled'); byId('projectTitle').innerHTML = escapeHtml(n) + (Store.dirty ? ' <span class="dirty">– ' + L('Edytowano', 'Edited') + '</span>' : ''); document.title = (Store.dirty ? '• ' : '') + n + ' — VideoCut'; },
-  updateRes() { const s = Store.project.settings; byId('projectRes').textContent = s.width + '×' + s.height + ' · ' + s.fps + ' fps'; },
+  updateRes() { const s = Store.project.settings; const el = byId('projectRes'), wh = s.width + '×' + s.height, fps = '· ' + s.fps + ' fps'; el.innerHTML = '<span>' + wh + '</span> <span>' + fps + '</span>'; el.title = wh + ' ' + fps; },
   updateStatus() { const n = Store.selectedClips().length; byId('statusL').textContent = n ? L('Zaznaczono klipów: ', 'Clips selected: ') + n : L('Klik: zaznacz · przeciągnij: przesuń · Alt: kopiuj · Ctrl: wstaw · Shift: bez przyciągania', 'Click: select · drag: move · Alt: copy · Ctrl: insert · Shift: no snapping'); byId('statusR').textContent = 'VideoCut ' + this.info.version; },
 
   // ---------------------------------------------------------------- project files
@@ -397,9 +401,9 @@ const App = {
         const set = async (v) => { s.ffmpegDir = i.value = v; await this.saveSettings(); ff(); }, i = input(s.ffmpegDir || '', set), r = row(t('set.ffmpeg'), [i, button(t('set.browse'), async () => { const d = await window.api.folderDialog(); if (d) set(d); })]); r.querySelector('.b-lab').append(st);
         return [row(t('set.previewQuality'), select([['full', t('set.full')], ['half', t('set.half')], ['quarter', t('set.quarter')]], s.previewQuality, v => { put('previewQuality', v); Player.resize(); this.updateToggles(); })), row(t('set.autosave'), sw(s.autosave, v => put('autosave', v))), dir('projectDir', L('Domyślny folder projektów', 'Default project folder')), dir('exportDir', t('set.exportDir')), r];
       } },
-      { id: 'about', icon: 'info', label: t('set.about'), build: () => Brand.about({ logo: 'logo.svg', name: 'VideoCut', version: this.info.version, open: () => window.api.openAuthor(),
-        text: L('Edytor wideo dla Windows z układem i skrótami znanymi z Premiere Pro: montaż na wielu ścieżkach, klatki kluczowe, korekcja koloru, przejścia, napisy, miks dźwięku i eksport do najpopularniejszych formatów. Projekty zapisują się w plikach .vcut.', 'A video editor for Windows with the layout and shortcuts known from Premiere Pro: multi-track editing, keyframes, colour correction, transitions, titles, audio mixing and export to the most popular formats. Projects are saved as .vcut files.'),
-        built: L('Zbudowano w oparciu o Electron i FFmpeg. Niezależny projekt, niezwiązany z firmą Adobe.', 'Built with Electron and FFmpeg. An independent project, not affiliated with Adobe.') }) }];
+      { id: 'about', icon: 'info', label: t('set.about'), build: () => Brand.about({ logo: 'logo.svg', name: 'VideoCut', version: this.info.version, open: () => window.api.openAuthor(), openRepo: () => window.api.openRepo(),
+        text: L('Szybki edytor wideo dla Windows: montaż na wielu ścieżkach, klatki kluczowe, korekcja koloru, przejścia, napisy, miks dźwięku i eksport do najpopularniejszych formatów. Projekty zapisują się w plikach .vcut.', 'A fast video editor for Windows: multi-track editing, keyframes, colour correction, transitions, titles, audio mixing and export to the most popular formats. Projects are saved as .vcut files.'),
+        built: L('Zbudowano w oparciu o Electron i FFmpeg.', 'Built with Electron and FFmpeg.') }) }];
     const ui = Brand.settings({ pages, page: tab, onCancel: () => this.closeModal(), onOk: () => { if (document.activeElement) document.activeElement.blur(); this.onModalClose = null; this.closeModal(); }, onReset: () => { for (const k of this.SET_KEYS) s[k] = DEFAULT_SETTINGS[k]; refresh().then(() => ui.refresh()); } });
     this.openModal('', (m) => { m.classList.add('bare'); m.append(ui.el); });
     document.getElementById('modalLayer').onmousedown = null; // a stray click must not discard the changes

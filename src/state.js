@@ -14,7 +14,7 @@ function fmtTime(t, fps = 30, short = false) {
   if (short) return (h ? h + ':' + pad(m) : m) + ':' + pad(s);
   return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(cs)}`;
 }
-// HH:MM:SS:FF timecode, non-drop like a Premiere sequence
+// HH:MM:SS:FF timecode, non-drop
 function fmtTC(t, fps) {
   fps = fps || Store.project.settings.fps;
   const base = Math.round(fps);
@@ -110,7 +110,7 @@ function upsertKf(c, path, lt, v, e) {
   k.push(nk); k.sort((a, b) => a.t - b.t);
   return nk;
 }
-// set a value the way Premiere does: an animated property gets a keyframe at the playhead
+// set a value: an animated property gets a keyframe at the playhead
 function setProp(c, path, v) {
   if (hasKf(c, path)) upsertKf(c, path, clamp(Player.time - c.start, 0, clipDur(c)), v);
   else setRaw(c, path, v);
@@ -298,6 +298,7 @@ function normalizeSeq(d, media) {
   s.clips = (d.clips || []).map(c => {
     const n = Object.assign(makeClip(c.kind, c.trackId, c.start, null), c, { transform: Object.assign(DEFAULT_TRANSFORM(), c.transform) });
     n.effects = c.effects || []; n.kf = c.kf || {};
+    for (const e of n.effects) if (!EFFECTS[e.type] && e.p && e.p.curves) e.type = 'grade'; // the color corrector had another name up to 2.4.1
     if (c.fx) { n.effects = legacyFx(c.fx); delete n.fx; }          // 1.x stored one fixed set of effects
     if (c.bass) n.effects.push(makeEffect('bass', { g: c.bass }));
     if (c.treble) n.effects.push(makeEffect('treble', { g: c.treble }));

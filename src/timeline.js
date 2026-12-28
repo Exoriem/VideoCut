@@ -309,7 +309,7 @@ const Timeline = {
     const x = Player.time * this.pps;
     this.playheadEl.style.transform = `translateX(${x}px)`; // moves without a new page layout
     if (!follow) this.playheadEl.style.height = Math.max(this.tracksEl.offsetHeight + RULER_H, this.scrollEl.clientHeight) + 'px';
-    if (page) { // page scroll, like Premiere's default
+    if (page) { // page scroll
       const sl = this.scrollEl.scrollLeft, w = this.scrollEl.clientWidth;
       if (x > sl + w - 4) this.scrollEl.scrollLeft = x - 10; else if (x < sl) this.scrollEl.scrollLeft = Math.max(0, x - w + 40);
     }

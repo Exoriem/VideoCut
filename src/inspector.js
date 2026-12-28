@@ -1,4 +1,4 @@
-// Effect Controls, Lumetri Color, Essential Graphics and Essential Sound
+// Effect Controls and the Color, Graphics and Sound panels
 const FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Impact', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Courier New', 'Comic Sans MS', 'Consolas', 'Segoe Script', 'Bahnschrift', 'Candara', 'Calibri', 'Cambria'];
 const ANIM = new Set(['transform.x', 'transform.y', 'transform.scale', 'transform.rotation', 'transform.opacity', 'volume']);
 const VID = (c) => c.kind !== 'audio';
@@ -28,10 +28,10 @@ const Inspector = {
       'text.size': num(8, 600, 90, ' px'), 'text.outline': num(0, 40, 0, ' px', 0.5, 1), 'text.bgOpacity': pc(0, 100, 0.6), 'shape.w': num(2, 8000, 600, ' px'), 'shape.h': num(2, 8000, 300, ' px'), 'shape.strokeW': num(0, 200, 0, ' px'), 'shape.radius': num(0, 1000, 0, ' px')
     };
     if (map[path]) return map[path];
-    const [k, a, b] = path.split(':'), type = k === 'lum' ? 'lumetri' : c.effects.find(e => e.id === a)?.type, p = type && EFFECTS[type].params.find(q => q.k === (k === 'lum' ? a : b));
+    const [k, a, b] = path.split(':'), type = k === 'lum' ? 'grade' : c.effects.find(e => e.id === a)?.type, p = type && EFFECTS[type].params.find(q => q.k === (k === 'lum' ? a : b));
     return p && { min: p.min, max: p.max, to: v => v, from: v => v, unit: p.unit, dec: p.step < 1 ? 2 : 0, step: (p.max - p.min) / 300, def: p.def, name: L(...p.name), anim: p.anim };
   },
-  lum(c, make) { let e = c.effects.find(x => x.type === 'lumetri'); if (!e && make) { e = makeEffect('lumetri'); c.effects.push(e); } return e || (this._def || (this._def = makeEffect('lumetri'))); },
+  lum(c, make) { let e = c.effects.find(x => x.type === 'grade'); if (!e && make) { e = makeEffect('grade'); c.effects.push(e); } return e || (this._def || (this._def = makeEffect('grade'))); },
   get(c, path) { return path.startsWith('lum:') ? this.lum(c).p[path.slice(4)] : valAt(c, path, clamp(Player.time - c.start, 0, clipDur(c))); },
   // clips changed by a control: every selected clip that has the property
   targets(path) { const sel = Store.selectedClips(); return path.startsWith('fx:') ? sel.filter(c => getProp(c, path) !== undefined) : path.startsWith('lum:') ? sel.filter(c => VID(c)) : path === 'volume' || path === 'pan' || path === 'gain' || path.startsWith('audioFade') ? sel.filter(c => c.kind === 'audio') : /^(transform|fade)/.test(path) ? sel.filter(VID) : sel.filter(c => getProp(c, path) !== undefined); },
@@ -69,7 +69,7 @@ const Inspector = {
 
   render() {
     if (this.editing) return;
-    this.renderControls(); this.renderLumetri(); this.renderGraphics(); this.renderSound(); this.values();
+    this.renderControls(); this.renderGrade(); this.renderGraphics(); this.renderSound(); this.values();
   },
   renderControls() {
     const el = document.getElementById('fxControls'), tx = Store.selTrans && Store.getTrans(Store.selTrans), sel = Store.selectedClips();
@@ -81,14 +81,14 @@ const Inspector = {
     const fx = (c, aud) => c.effects.filter(e => !!EFFECTS[e.type].audio === aud).map((e) => {
       const d = EFFECTS[e.type], P = (k) => `fx:${e.id}:${k}`;
       const btn = `<button class="fxon ${e.on ? 'on' : ''}" data-fx="${e.id}" data-a="on" title="${L('Włącz/wyłącz efekt', 'Toggle effect')}">fx</button>`;
-      const body = d.panel ? `<button class="btn sm" data-open="lumetri">${L('Otwórz panel Lumetri Color', 'Open Lumetri Color panel')}</button>` : d.params.map(p => p.type === 'color' ? this.color(P(p.k), L(...p.name), e.p[p.k], p.pick) : this.row(c, P(p.k))).join('') + (d.note ? `<p class="hint">${L(...d.note)}</p>` : '') || `<p class="hint">${L('Brak ustawień', 'No settings')}</p>`;
+      const body = d.panel ? `<button class="btn sm" data-open="grade">${L('Otwórz Panel koloru', 'Open Color Panel')}</button>` : d.params.map(p => p.type === 'color' ? this.color(P(p.k), L(...p.name), e.p[p.k], p.pick) : this.row(c, P(p.k))).join('') + (d.note ? `<p class="hint">${L(...d.note)}</p>` : '') || `<p class="hint">${L('Brak ustawień', 'No settings')}</p>`;
       return this.sec('fx' + e.id, fxName(e.type), body, btn).replace('</span></div>', `</span><span class="grow"></span><button class="rs2" data-fx="${e.id}" data-a="up" title="${L('Wyżej', 'Move up')}">▴</button><button class="rs2" data-fx="${e.id}" data-a="reset" title="${L('Resetuj', 'Reset')}">${icon('reset')}</button><button class="rs2" data-fx="${e.id}" data-a="del" title="${L('Usuń', 'Clear')}">${icon('x')}</button></div>`);
     }).join('');
     if (v) {
       h += `<h5>${L('Wideo', 'Video')}</h5>`;
       if (v.kind !== 'adjust') h += this.sec('motion', L('Ruch', 'Motion'), this.row(v, 'transform.x', L('Pozycja X', 'Position X')) + this.row(v, 'transform.y', L('Pozycja Y', 'Position Y')) + this.row(v, 'transform.scale', L('Skala', 'Scale')) + this.row(v, 'transform.rotation', L('Obrót', 'Rotation')) + `<div class="ckr">${this.check('transform.flipH', t('ins.flipH'), v.transform.flipH)}${this.check('transform.flipV', t('ins.flipV'), v.transform.flipV)}</div>`) +
         this.sec('opacity', L('Krycie', 'Opacity'), this.row(v, 'transform.opacity', L('Krycie', 'Opacity')) + `<div class="cr"><label>${L('Tryb mieszania', 'Blend Mode')}</label><select data-sel="blend">${Object.entries(BLEND).map(([k, n]) => `<option value="${k}" ${v.blend === k ? 'selected' : ''}>${L(n[0], n[1])}</option>`).join('')}</select></div>` + this.row(v, 'fadeIn', t('ins.fadeIn')) + this.row(v, 'fadeOut', t('ins.fadeOut')));
-      if (isGraphic(v)) h += `<button class="btn sm wide" data-open="graphics">${L('Edytuj we Właściwościach grafiki', 'Edit in Essential Graphics')}</button>`;
+      if (isGraphic(v)) h += `<button class="btn sm wide" data-open="graphics">${L('Edytuj we Właściwościach grafiki', 'Edit in Graphics Properties')}</button>`;
       h += fx(v, false);
     }
     if (a) h += `<h5>Audio</h5>` + this.sec('volume', L('Głośność', 'Volume'), this.row(a, 'volume', L('Poziom', 'Level')) + this.row(a, 'gain', L('Wzmocnienie', 'Gain')) + this.row(a, 'audioFadeIn', t('ins.fadeIn')) + this.row(a, 'audioFadeOut', t('ins.fadeOut')) + this.check('muted', t('ins.mute'), a.muted)) + this.sec('panner', L('Panorama', 'Panner'), this.row(a, 'pan', L('Balans', 'Balance'))) + fx(a, true);
@@ -176,9 +176,9 @@ const Inspector = {
   removeKf(c, path, i) { const k = c.kf[path], v = k[i].v; k.splice(i, 1); if (!k.length) { delete c.kf[path]; setRaw(c, path, v); } this.selKf = null; },
   deleteSelKf() { const s = this.selKf, c = s && Store.getClip(s.id); if (!c || !c.kf[s.path] || !c.kf[s.path][s.i]) return false; this.begin(L('Usuń klatkę kluczową', 'Delete keyframe')); this.removeKf(c, s.path, s.i); this.end(); return true; },
 
-  // ---------------------------------------------------------------- Lumetri Color
-  renderLumetri() {
-    const el = document.getElementById('lumetri'); if (!el.classList.contains('active')) return;
+  // ---------------------------------------------------------------- Color panel
+  renderGrade() {
+    const el = document.getElementById('grade'); if (!el.classList.contains('active')) return;
     const c = Store.selectedClips().find(x => VID(x)); if (!c) { el.innerHTML = `<div class="ins-empty">${L('Zaznacz klip, aby poprawić kolory', 'Select a clip to adjust its colour')}</div>`; return; }
     const e = this.lum(c), p = e.p, R = (...ks) => ks.map(k => this.row(c, 'lum:' + k, null, { plain: true })).join(''), S = Store.scrollLum || 0;
     const wheel = (k, n) => `<div class="wheel"><small>${n}</small><canvas width="104" height="104" data-wh="${k}"></canvas><input type="range" min="-100" max="100" value="${p[k][2] * 100}" data-wl="${k}"></div>`;
@@ -188,14 +188,14 @@ const Inspector = {
       this.sec('lk', L('Krzywe', 'Curves'), `<div class="seg cs">${[['m', '#ddd'], ['r', '#f55'], ['g', '#5c5'], ['b', '#58f']].map(([k, q]) => `<button data-cv="${k}" class="${this.curve === k ? 'on' : ''}"><i style="background:${q}"></i></button>`).join('')}</div><canvas id="curve" width="256" height="256"></canvas><p class="hint">${L('Klik: dodaj punkt, dwuklik: usuń', 'Click to add a point, double-click to remove')}</p>`) +
       this.sec('lw', L('Koła kolorów', 'Color Wheels'), `<div class="wheels">${wheel('wShadow', L('Cienie', 'Shadows'))}${wheel('wMid', L('Półtony', 'Midtones'))}${wheel('wHigh', L('Światła', 'Highlights'))}</div>`) + this.sec('lv', L('Winieta', 'Vignette'), R('vignette'));
     this.bind(el);
-    const ch = (fn, lab) => { this.begin(lab || 'Lumetri Color'); for (const x of Store.selectedClips().filter(q => VID(q))) fn(this.lum(x, true)); this.end(); };
+    const ch = (fn, lab) => { this.begin(lab || fxName('grade')); for (const x of Store.selectedClips().filter(q => VID(q))) fn(this.lum(x, true)); this.end(); };
     const $ = (s) => el.querySelector(s);
-    $('#lumOn').onclick = () => ch(x => { x.on = !x.on; }); $('#lumReset').onclick = () => ch(x => { x.p = makeEffect('lumetri').p; }); $('#look').onchange = (q) => ch(x => { x.p.look = q.target.value; });
+    $('#lumOn').onclick = () => ch(x => { x.on = !x.on; }); $('#lumReset').onclick = () => ch(x => { x.p = makeEffect('grade').p; }); $('#look').onchange = (q) => ch(x => { x.p.look = q.target.value; });
     $('#lutPick').onclick = async () => { const f = await window.api.openDialog({ filters: [{ name: 'LUT (.cube)', extensions: ['cube'] }] }); if (!f) return; if (!(await loadCube(f))) return toast(L('Nie udało się wczytać LUT', 'Could not read the LUT'), true); ch(x => { x.p.lut = f; }); };
     if (p.lut) $('#lutX').onclick = () => ch(x => { x.p.lut = ''; });
-    el.querySelectorAll('[data-cv]').forEach(b => { b.onclick = () => { this.curve = b.dataset.cv; this.renderLumetri(); }; });
+    el.querySelectorAll('[data-cv]').forEach(b => { b.onclick = () => { this.curve = b.dataset.cv; this.renderGrade(); }; });
     this.bindCurve($('#curve')); el.querySelectorAll('[data-wh]').forEach(w => this.bindWheel(w));
-    el.querySelectorAll('[data-wl]').forEach(i => { i.oninput = () => { this.begin('Lumetri Color'); for (const x of Store.selectedClips().filter(q => VID(q))) this.lum(x, true).p[i.dataset.wl][2] = +i.value / 100; this.refresh(); }; i.onchange = () => this.end(); i.ondblclick = () => { ch(x => { x.p[i.dataset.wl][2] = 0; }); }; });
+    el.querySelectorAll('[data-wl]').forEach(i => { i.oninput = () => { this.begin(fxName('grade')); for (const x of Store.selectedClips().filter(q => VID(q))) this.lum(x, true).p[i.dataset.wl][2] = +i.value / 100; this.refresh(); }; i.onchange = () => this.end(); i.ondblclick = () => { ch(x => { x.p[i.dataset.wl][2] = 0; }); }; });
   },
   bindCurve(cv) {
     const ctx = cv.getContext('2d'), c = () => Store.selectedClips().find(x => VID(x)), pts = () => this.lum(c()).p.curves[this.curve], N = 256;
@@ -215,7 +215,7 @@ const Inspector = {
     draw();
   },
 
-  // ---------------------------------------------------------------- Essential Graphics
+  // ---------------------------------------------------------------- Graphics panel
   renderGraphics() {
     const el = document.getElementById('graphics'); if (!el.classList.contains('active')) return;
     const c = Store.selectedClips().find(isGraphic); let h = '';
@@ -242,7 +242,7 @@ const Inspector = {
     if (!this.sysFonts && window.queryLocalFonts) { this.sysFonts = FONTS; window.queryLocalFonts().then(f => { this.sysFonts = [...new Set(f.map(x => x.family))]; }).catch(() => {}); }
   },
 
-  // ---------------------------------------------------------------- Essential Sound
+  // ---------------------------------------------------------------- Sound panel
   renderSound() {
     const el = document.getElementById('sound'); if (!el.classList.contains('active')) return;
     const list = Store.selectedClips().filter(c => c.kind === 'audio'), c = list[0]; if (!c) { el.innerHTML = `<div class="ins-empty">${L('Zaznacz klip audio', 'Select an audio clip')}</div>`; return; }

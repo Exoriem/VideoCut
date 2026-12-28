@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   info: () => ipcRenderer.invoke('app:info'),
   ready: () => ipcRenderer.invoke('app:ready'),
   openAuthor: () => ipcRenderer.invoke('shell:openAuthor'),
+  openRepo: () => ipcRenderer.invoke('shell:openRepo'),
   loadSettings: () => ipcRenderer.invoke('settings:load'),
   saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
   importDialog: (dir) => ipcRenderer.invoke('dialog:import', dir),

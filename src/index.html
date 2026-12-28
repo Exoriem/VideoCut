@@ -2,7 +2,7 @@
 <html lang="pl" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self' http://127.0.0.1:*">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* https://api.github.com">
 <title>VideoCut</title>
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="styles.css">
@@ -74,10 +74,10 @@
         </div>
       </section>
       <div class="resizer v" data-resize="sideW" id="sideRes"></div>
-      <!-- Lumetri / Essential Graphics / Essential Sound -->
+      <!-- Color / Graphics / Sound -->
       <section class="frame" id="frSide" data-frame>
-        <div class="tabs"><button class="tab" data-panel="lumetri"></button><button class="tab" data-panel="graphics"></button><button class="tab" data-panel="sound"></button><button class="ib sm close" id="sideClose"><i data-icon="x"></i></button></div>
-        <div class="pane scroll" data-pane="lumetri" id="lumetri"></div>
+        <div class="tabs"><button class="tab" data-panel="grade"></button><button class="tab" data-panel="graphics"></button><button class="tab" data-panel="sound"></button><button class="ib sm close" id="sideClose"><i data-icon="x"></i></button></div>
+        <div class="pane scroll" data-pane="grade" id="grade"></div>
         <div class="pane scroll" data-pane="graphics" id="graphics"></div>
         <div class="pane scroll" data-pane="sound" id="sound"></div>
       </section>

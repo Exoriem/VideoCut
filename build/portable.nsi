@@ -56,11 +56,14 @@ Function .onInit
     Quit
   ${EndIf}
 
-  StrCpy $TxtUnpack "Przygotowywanie programu…"
-  StrCpy $TxtLeft "jeszcze ok."
-  StrCpy $TxtStart "Uruchamianie…"
-  StrCpy $TxtFail "Nie udało się rozpakować programu. Sprawdź, czy na dysku jest co najmniej 1 GB wolnego miejsca."
-  # język z ustawień programu (domyślnie polski)
+  # język z ustawień programu, a przy pierwszym uruchomieniu taki jak w Windows (0x15 = polski)
+  System::Call 'kernel32::GetUserDefaultUILanguage() i .r3'
+  IntOp $3 $3 & 0x3FF
+  ${If} $3 = 0x15
+    StrCpy $3 "pl"
+  ${Else}
+    StrCpy $3 "en"
+  ${EndIf}
   ClearErrors
   FileOpen $0 "$APPDATA\${APP_FILENAME}\settings.json" r
   ${IfNot} ${Errors}
@@ -70,15 +73,23 @@ Function .onInit
       ${If} ${Errors}
         ${ExitDo}
       ${EndIf}
-      StrCpy $2 $1 14
-      ${If} $2 == '  "lang": "en"'
-        StrCpy $TxtUnpack "Preparing the app…"
-        StrCpy $TxtLeft "about"
-        StrCpy $TxtStart "Starting…"
-        StrCpy $TxtFail "The app could not be unpacked. Check that the disk has at least 1 GB of free space."
+      StrCpy $2 $1 11
+      ${If} $2 == '  "lang": "'
+        StrCpy $3 $1 2 11
       ${EndIf}
     ${Loop}
     FileClose $0
+  ${EndIf}
+  ${If} $3 == "pl"
+    StrCpy $TxtUnpack "Przygotowywanie programu…"
+    StrCpy $TxtLeft "jeszcze ok."
+    StrCpy $TxtStart "Uruchamianie…"
+    StrCpy $TxtFail "Nie udało się rozpakować programu. Sprawdź, czy na dysku jest co najmniej 1 GB wolnego miejsca."
+  ${Else}
+    StrCpy $TxtUnpack "Preparing the app…"
+    StrCpy $TxtLeft "about"
+    StrCpy $TxtStart "Starting…"
+    StrCpy $TxtFail "The app could not be unpacked. Check that the disk has at least 1 GB of free space."
   ${EndIf}
   ClearErrors
 FunctionEnd
