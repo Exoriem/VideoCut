@@ -1,29 +1,57 @@
 # VideoCut
 
-Szybki edytor wideo na Windowsa (Electron + FFmpeg).
+A fast video editor for Windows. Use it to cut and join clips, build a film on several tracks, add titles, transitions and effects, correct color, mix sound and export the result to a ready file.
 
-## Uruchamianie
+Everything runs on your computer: no account, no upload and no watermark.
 
-- **Ekran startowy**: nowy projekt, otwieranie, import, przeciąganie plików i lista ostatnich projektów.
-- **Ze źródeł:** `npm install`, potem `npm start` (albo dwuklik na `VideoCut.bat`).
-- **Budowanie exe:** `npm install`, potem `npm run dist`. W folderze `dist` powstanie instalator (`VideoCut Setup x.y.z.exe`) i wersja przenośna (`VideoCut x.y.z.exe`).
+## Download and run
 
-## Funkcje
+Get one of the files from the [latest release](https://github.com/Exoriem/VideoCut/releases/latest):
 
-Układ, menu, narzędzia i skróty odpowiadają Adobe Premiere Pro.
+- **`VideoCut.Setup.….exe`**: the installer. It adds VideoCut to the Start menu and the desktop.
+- **`VideoCut.….exe`**: the portable version. Just run it, nothing is installed. The first start takes a little longer because the program unpacks itself.
 
-- **Panele:** Monitor źródła, Program, Kontrola efektów, Mikser ścieżek, Lumetri Scopes, Projekt (kosze, widok listy i ikon), Efekty, Znaczniki, Historia, Informacje, Lumetri Color, Właściwości grafiki, Dźwięk podstawowy. Przestrzenie robocze: Montaż, Kolor, Efekty, Audio, Napisy i grafika.
-- **Montaż:** montaż trzypunktowy (I/O, Wstaw, Nadpisz), Lift/Extract, narzędzia V, A, B, N, R, C, Y, U, P, H, Z, T, Ripple Delete, Q/W, połączone klipy, ścieżki docelowe, Sync Lock, M/S, nagrywanie głosu, wiele sekwencji, znaczniki, stop-klatka, prędkość i odtwarzanie od tyłu.
-- **Klatki kluczowe:** ruch, krycie, głośność i wiele efektów, z interpolacją liniową, Ease i Hold.
-- **Efekty i przejścia:** korekcja koloru z krzywymi, kołami i LUT (.cube), Ultra Key, rozmycie, wyostrzanie, kadrowanie, tryby mieszania, warstwy dopasowania, przejścia wideo i audio, efekty dźwięku, automatyczne ściszanie muzyki pod dialogiem.
-- **Grafika i napisy:** tekst, prostokąt, elipsa, gotowe style, import i eksport SRT.
-- **Eksport:** H.264, HEVC, ProRes, MOV, MKV, WebM, GIF, MP3, AAC, WAV; kodowanie sprzętowe NVIDIA / Intel / AMD, jeśli karta je obsługuje.
-- **Ustawienia:** polski / English, motywy (jak w Windows, ciemny, czarny, jasny), kolor akcentu, własne skróty klawiszowe (Edycja → Skróty klawiszowe). Projekty z wersji 1.x otwierają się i są zamieniane na nowy format.
+Requires 64-bit Windows 10 or 11. Everything needed for editing and export is included. The program is not digitally signed, so Windows may show a warning on the first start. Choose **More info → Run anyway**.
 
-Shift przytrzymany podczas przeciągania wyłącza przyciąganie. Zablokowanej ścieżki nie da się edytować.
+## First steps
 
-## Czego nie ma względem Premiere Pro
+1. **Start a project** on the start screen, or drop video files onto the window.
+2. **Import media** with **Ctrl+I** and drag the files from the Project panel to the timeline.
+3. **Cut**: the razor (**C**) splits a clip, the selection tool (**V**) moves clips and trims their edges, and **Shift+Delete** removes a clip and closes the gap.
+4. **Add effects and transitions** by dragging them from the Effects panel onto clips.
+5. **Export** with **Ctrl+M**. Choose a format and quality, and follow the progress and remaining time.
 
-Zagnieżdżone sekwencje, maski i śledzenie, multicam, osobna skala w poziomie i pionie, punkt zakotwiczenia, zmienna prędkość w jednym klipie, automatyczna transkrypcja, wtyczki, praca zespołowa i Dynamic Link.
+**Space** plays and stops, **Ctrl+S** saves the project as a `.vcut` file, and holding **Shift** while dragging turns snapping off. Press **F1** for all shortcuts; you can also set your own.
 
-Twórca: [Exoriem](https://github.com/Exoriem)
+## Features
+
+- **Editing**: many video and audio tracks, in and out points, insert and overwrite, ripple, roll, slip and slide tools, linked clips, markers, freeze frames, speed change and reverse playback, several sequences in one project
+- **Keyframes**: animate position, scale, rotation, opacity, volume and many effects
+- **Color**: basic corrections, curves, color wheels, color lookup tables (`.cube`) and video scopes
+- **Effects**: green-screen keying, blur, sharpen, crop, blend modes, adjustment layers, video and audio transitions
+- **Titles and captions**: text, shapes, ready-made styles, import and export of SRT captions
+- **Sound**: track mixer, audio effects, voice recording, and music that gets quieter under speech by itself
+- **Export**: H.264, HEVC, ProRes, MOV, MKV, WebM, GIF, MP3, AAC and WAV, with hardware encoding when the graphics card supports it
+- **Your way**: workspaces for editing, color, effects, audio and titles, light and dark themes, accent color, English or Polish interface
+
+## Good to know
+
+- Clips on a locked track cannot be changed.
+- Projects from version 1.x open normally and are converted to the new format.
+- Not included: nested sequences, masks and tracking, multi-camera editing, separate horizontal and vertical scale, variable speed inside one clip, automatic transcription and plug-ins.
+
+## Build from source
+
+Requires Node.js.
+
+```powershell
+npm install
+npm start
+npm run dist
+```
+
+`npm start` runs the program and `npm run dist` creates the installer and the portable version in `dist`.
+
+---
+
+Made by [Exoriem](https://github.com/Exoriem)
